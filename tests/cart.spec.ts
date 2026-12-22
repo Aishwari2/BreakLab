@@ -1,0 +1,125 @@
+import { test, expect, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+const cart = "/#/lab/vanishing-cart/";
+const reference = readFileSync("labs/vanishing-cart/reference.js", "utf8");
+function button(page: Page, name: string) {
+  return page.getByRole("button", { name, exact: true });
+}
+test("all four passes require evidence, persist and unlock debrief", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: /Start investigating/ }).click();
+  await button(page, "Add notebook").click();
+  await button(page, "Add notebook").click();
+  await button(page, "Reload shop").click();
+  await page.getByLabel("First unexpected event").selectOption("2");
+  await page.getByLabel("Likely cause").selectOption("restore");
+  await button(page, "Check diagnosis").click();
+  await expect(page.getByText(/Compare adjacent/)).toBeVisible();
+  await page.getByLabel("First unexpected event").selectOption("3");
+  await button(page, "Check diagnosis").click();
+  await page.getByRole("link", { name: /Continue to Tester/ }).click();
+  await button(page, "Use replay").click();
+  await page.getByLabel("Expected value").fill("1");
+  await button(page, "Check test").click();
+  await expect(page.getByText(/Expected value must/)).toBeVisible();
+  await page.getByLabel("Expected value").fill("2");
+  await button(page, "Check test").click();
+  await page.getByRole("link", { name: /Continue to Developer/ }).click();
+  await button(page, "Run checks").click();
+  await expect(page.getByText(/Your regression test/)).toBeVisible();
+  const editor = page.locator(".cm-content");
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(reference);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Tab");
+  await expect(editor).not.toBeFocused();
+  await button(page, "Try draft").click();
+  await expect(page.getByText("Draft", { exact: true })).toBeVisible();
+  await button(page, "Run checks").click();
+  await page.getByRole("link", { name: /Continue to Reviewer/ }).click();
+  await page.getByLabel("Verdict").selectOption("reject");
+  await page.getByRole("combobox", { name: "Reason" }).selectOption("seed");
+  await button(page, "Submit review").click();
+  await expect(page.getByText(/^Find a failing/)).toBeVisible();
+  await button(page, "Run evidence").click();
+  await button(page, "Submit review").click();
+  await expect(page.getByRole("heading", { name: /debrief/i })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  await page.getByLabel("JavaScript draft").fill("function");
+  await button(page, "Run checks").click();
+  await expect(page.getByText(/JavaScript syntax/)).toBeVisible();
+  await page.goto(cart + "debrief");
+  await expect(page.getByText(/3 of 4 roles/)).toBeVisible();
+});
+test("recovery, hints, reveal and clearing lab data", async ({ page }) => {
+  await page.goto(cart + "oops");
+  await page.getByRole("link", { name: "All labs" }).click();
+  await page.goto(cart + "tester");
+  await button(page, "Load example").click();
+  await button(page, "Hint 1 of 3").click();
+  await expect(page.getByText(/Try adding two/)).toBeVisible();
+  page.on("dialog", (d) => d.accept());
+  await button(page, "Reveal solution").click();
+  await expect(
+    page.getByText("Removed", { exact: true }).first(),
+  ).toBeVisible();
+  await button(page, "Clear lab data").click();
+  await expect(button(page, "Hint 1 of 3")).toBeVisible();
+  await expect(page.getByText(/0 of 4 roles/)).toBeVisible();
+});
+test("developer works without prior roles and syncs across tabs", async ({
+  page,
+  context,
+}) => {
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  const other = await context.newPage();
+  await other.goto(cart + "developer");
+  await button(other, "Plain text").click();
+  await other.getByLabel("JavaScript draft").fill(reference);
+  await button(other, "Run checks").click();
+  await expect(other.getByText(/1 of 4 roles/)).toBeVisible();
+  await button(page, "Reload changes").click();
+  await expect(page.getByLabel("JavaScript draft")).toHaveValue(
+    reference.replaceAll("\r", ""),
+  );
+});
+
+test("tester as last role invalidates earlier developer credit and keeps the learner in the workbench", async ({
+  page,
+}) => {
+  await page.goto(cart + "detective");
+  await button(page, "Add notebook").click();
+  await button(page, "Reload shop").click();
+  await page.getByLabel("First unexpected event").selectOption("2");
+  await page.getByLabel("Likely cause").selectOption("restore");
+  await button(page, "Check diagnosis").click();
+  await expect(page.getByText(/1 of 4 roles/)).toBeVisible();
+  await page.goto(cart + "reviewer");
+  await page.getByLabel("Verdict").selectOption("reject");
+  await page.getByRole("combobox", { name: "Reason" }).selectOption("seed");
+  await button(page, "Run evidence").click();
+  await button(page, "Submit review").click();
+  await expect(page.getByText(/2 of 4 roles/)).toBeVisible();
+  await page.goto(cart + "developer");
+  await button(page, "Plain text").click();
+  await page.getByLabel("JavaScript draft").fill(reference);
+  await button(page, "Run checks").click();
+  await expect(page.getByText(/3 of 4 roles/)).toBeVisible();
+  await page.goto(cart + "tester");
+  await button(page, "Load example").click();
+  await page.getByLabel("Expected value").fill("2");
+  await button(page, "Check test").click();
+  await expect(page.getByText(/Regression caught/)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: /Continue to Developer/ }),
+  ).toBeVisible();
+  await expect(page.getByText(/3 of 4 roles/)).toBeVisible();
+  await expect(page).toHaveURL(/tester$/);
+});

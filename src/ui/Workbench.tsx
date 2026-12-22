@@ -1,0 +1,678 @@
+import { lazy, Suspense, useEffect, useState, useLayoutEffect } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Lightbulb,
+  RotateCcw,
+  Play,
+  ListOrdered,
+} from "lucide-react";
+import type { Lab } from "../content";
+import { useSession, fitsSource, type Role, type Progress } from "../session";
+import {
+  diagnose,
+  replay,
+  checkTest,
+  suite,
+  review,
+  type CaseResult,
+} from "../grading/roles";
+import type { Action, State } from "../runner/engine";
+import { Tabs, Count, Diff, next, title, link } from "./App";
+import { Simulation, Evidence, actionLabel } from "./Simulation";
+import { Steps } from "./Steps";
+import s from "./App.module.css";
+const Editor = lazy(() => import("./Editor"));
+const headings = {
+  detective: "Diagnose the bug",
+  tester: "Write a regression test",
+  developer: "Fix the JavaScript",
+  reviewer: "Review the patch",
+};
+const instructions = {
+  detective:
+    "Use the app to reproduce the report. Find the first event that behaves unexpectedly.",
+  tester:
+    "Build a sequence that fails on the original and passes on the reference. Assert the final value.",
+  developer:
+    "Edit step(state, action) to return the correct next state. Pass every check to complete this role.",
+  reviewer:
+    "Run the patch against the test cases. Find a failing case to request changes or pass the full suite to approve.",
+};
+type Verdict = { passed: boolean; message: string };
+export function Workbench({
+  lab,
+  role,
+  number,
+}: {
+  lab: Lab;
+  role: Role;
+  number: string;
+}) {
+  const {
+    progress: p,
+    snapshot,
+    status,
+    update,
+    operate,
+    busy,
+    stop,
+    resolve,
+    reset,
+    staleDraft,
+  } = useSession(lab, role);
+  const [rows, setRows] = useState<State[]>([]),
+    [results, setResults] = useState<CaseResult[]>([]);
+  const [draft, setDraft] = useState(false),
+    [plain, setPlain] = useState(false),
+    [show, setShow] = useState(false);
+  const [outcome, setOutcome] = useState<Verdict>(),
+    [fixture, setFixture] = useState("");
+  const [retry, setRetry] = useState<() => void>();
+  const trace = p.traces[role],
+    hints = p.hints[role],
+    remaining = next(p);
+  const patch = lab.candidates.find((c) => c.id === p.candidate)!;
+  const decision = p.reviews[p.candidate];
+  const example = lab.fixtures.find((f) => f.id === lab.example)!.actions;
+  const isReview = role === "reviewer",
+    isDev = role === "developer",
+    isTest = role === "tester";
+  const variant = isReview ? patch.title : draft ? "Draft" : "Original";
+  const source = isReview ? patch.source : draft ? p.source : lab.original;
+  function clear() {
+    setOutcome(undefined);
+    setRetry(undefined);
+  }
+  function edit(change: Partial<Progress>) {
+    clear();
+    update(change);
+  }
+  function report(message: string) {
+    setOutcome({ passed: false, message });
+  }
+  async function execute(job: () => Promise<void>) {
+    clear();
+    try {
+      await job();
+    } catch (error) {
+      const e = error as Error & { step?: number };
+      report((e.step ? "Step " + e.step + " · " : "") + e.message);
+      setRetry(() => () => execute(job));
+    }
+  }
+  function play(actions: Action[], useDraft = draft, candidate = patch) {
+    const current = isReview
+      ? candidate.source
+      : useDraft
+        ? p.source
+        : lab.original;
+    return execute(async () => {
+      const snapshots = await operate(
+        (_, signal) => replay(lab, current, actions, signal),
+        () => ({
+          traces: { ...p.traces, [role]: actions },
+          ...(role === "detective" && p.event > actions.length
+            ? { event: 0 }
+            : {}),
+        }),
+      );
+      if (snapshots) {
+        setRows(snapshots);
+        setDraft(useDraft);
+      }
+    });
+  }
+  // Library and debrief read storage during render, before session cleanup.
+  useLayoutEffect(() => {
+    const flush = () => {
+      if (snapshot().status === "saving") update({});
+    };
+    window.addEventListener("hashchange", flush, true);
+    return () => window.removeEventListener("hashchange", flush, true);
+  }, [snapshot, update]);
+  useEffect(() => {
+    if (trace.length) void play(trace);
+  }, []);
+  function changeSource(value: string) {
+    if (!fitsSource(value))
+      return report("Draft exceeds the 16 KiB limit. Shorten your change.");
+    if (p.source === value) return;
+    edit({ source: value });
+    if (draft) {
+      setDraft(false);
+      setRows([]);
+    }
+  }
+  function resetView() {
+    setRows([]);
+    setResults([]);
+    setShow(false);
+    setDraft(false);
+    clear();
+  }
+  function finish(v: Verdict, completed = v.passed) {
+    setOutcome(v);
+    if (completed && !next(snapshot().progress) && !p.earned[role])
+      location.hash = link(lab, "debrief");
+  }
+  function submit() {
+    if (busy) return;
+    if (isReview) {
+      const verdict = review(
+        lab,
+        patch.id,
+        decision.approve,
+        decision.reason,
+        results,
+      );
+      if (verdict.passed)
+        update({
+          reviews: { ...p.reviews, [patch.id]: { ...decision, passed: true } },
+        });
+      finish(
+        verdict,
+        verdict.passed &&
+          lab.candidates.every(
+            (c) => c.id === patch.id || p.reviews[c.id].passed,
+          ),
+      );
+      return;
+    }
+    if (isDev) return runSuite();
+    void execute(async () => {
+      const verdict = await operate(
+        (_, signal) =>
+          isTest
+            ? checkTest(lab, p.test, signal)
+            : diagnose(lab, trace, p.event, p.cause, signal),
+        (v) =>
+          v.passed
+            ? isTest
+              ? { accepted: p.test }
+              : { earned: { ...p.earned, detective: true } }
+            : {},
+      );
+      if (verdict) finish(verdict);
+    });
+  }
+  function runSuite() {
+    const code = isDev ? p.source : source;
+    void execute(async () => {
+      const cases = await operate(
+        (_, signal) =>
+          suite(
+            lab,
+            code,
+            isDev ? p.accepted : null,
+            signal,
+            fixture || undefined,
+          ),
+        (rows) =>
+          isDev && rows.every((r) => r.passed)
+            ? { earned: { ...p.earned, developer: true } }
+            : {},
+      );
+      if (!cases) return;
+      setResults(cases);
+      if (isDev) {
+        const passed = cases.every((r) => r.passed);
+        finish({
+          passed,
+          message: passed
+            ? "Every check passed."
+            : "Some checks failed. Inspect the first mismatch below.",
+        });
+      }
+    });
+  }
+  function jump(id: string) {
+    document.getElementById(id)?.focus();
+  }
+  return (
+    <>
+      <div className={s.bar}>
+        <a href="#/">
+          <ArrowLeft />
+          All labs
+        </a>
+        <span>
+          {status === "saved"
+            ? "Saved on this device"
+            : status === "saving"
+              ? "Saving…"
+              : status === "session-only"
+                ? "Session only · Storage unavailable"
+                : "Another tab changed this lab"}
+        </span>
+      </div>
+      {status === "conflict" && (
+        <div className={s.actions} role="alert">
+          Reload their changes or keep this tab’s progress?
+          <button
+            onClick={() => {
+              resetView();
+              resolve("reload");
+            }}
+          >
+            Reload changes
+          </button>
+          <button onClick={() => resolve("keep")}>Keep this tab</button>
+        </div>
+      )}
+      <div className={s.bar}>
+        <h1>
+          <small>Lab {number}</small> {lab.title}
+        </h1>
+        <Count p={p} />
+      </div>
+      <p className={s.report}>{lab.report}</p>
+      <nav className={s.jump} aria-label="Jump to">
+        {["App", "Task", "Evidence"].map((t) => (
+          <button key={t} onClick={() => jump(t)}>
+            {t}
+          </button>
+        ))}
+      </nav>
+      <div className={s.bench}>
+        <Tabs lab={lab} p={p} active={role} />
+        <div className={s.grid}>
+          <section id="App" tabIndex={-1} className={s.sim}>
+            <div className={s.bar}>
+              <h2>
+                {lab.view.kind === "shop"
+                  ? "Stationery shop"
+                  : lab.view.kind === "receipt"
+                    ? "Coupon desk"
+                    : "Search results"}
+              </h2>
+              <span className={s.badge}>{variant}</span>
+            </div>
+            <Simulation
+              lab={lab}
+              actions={trace}
+              busy={busy}
+              state={rows.at(-1) ?? lab.view.initial}
+              play={(a) => void play(a)}
+            />
+            {(isDev || isReview) && (
+              <button disabled={busy} onClick={() => void play(example)}>
+                Load example
+              </button>
+            )}
+            {!busy && trace.length > 0 && !rows.length && (
+              <button onClick={() => void play(trace)}>Replay steps</button>
+            )}
+          </section>
+          <section id="Task" tabIndex={-1} className={s.task}>
+            <h2>{headings[role]}</h2>
+            <p>{instructions[role]}</p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                submit();
+              }}
+            >
+              {role === "detective" && (
+                <>
+                  <label>
+                    First unexpected event
+                    <select
+                      disabled={busy}
+                      required
+                      value={p.event || ""}
+                      onChange={(e) => edit({ event: +e.target.value })}
+                    >
+                      <option value="">
+                        {trace.length
+                          ? "Choose an event"
+                          : "Record an event in the app"}
+                      </option>
+                      {trace.map((_, i) => (
+                        <option key={i} value={i + 1}>
+                          {i + 1}. {actionLabel(lab, trace, i)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Likely cause
+                    <select
+                      disabled={busy}
+                      required
+                      value={p.cause}
+                      onChange={(e) => edit({ cause: e.target.value })}
+                    >
+                      <option value="">Choose a cause</option>
+                      {lab.causes.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              )}
+              {isTest && (
+                <Steps
+                  lab={lab}
+                  test={p.test}
+                  edit={(test) => edit({ test })}
+                  copy={trace.length ? trace : p.traces.detective}
+                  example={example}
+                />
+              )}
+              {isReview && (
+                <>
+                  <label>
+                    Patch
+                    <select
+                      value={patch.id}
+                      onChange={(e) => {
+                        const candidate = lab.candidates.find(
+                          (c) => c.id === e.target.value,
+                        )!;
+                        setResults([]);
+                        setRows([]);
+                        edit({ candidate: candidate.id });
+                        if (trace.length) void play(trace, false, candidate);
+                      }}
+                    >
+                      {lab.candidates.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.title}
+                          {p.reviews[c.id].passed ? " · Reviewed" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <Diff lab={lab} source={source} />
+                  <label>
+                    Test case
+                    <select
+                      value={fixture}
+                      onChange={(e) => {
+                        setFixture(e.target.value);
+                        setResults([]);
+                        clear();
+                      }}
+                    >
+                      <option value="">Full suite</option>
+                      {lab.fixtures.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button type="button" disabled={busy} onClick={runSuite}>
+                    <Play />
+                    Run evidence
+                  </button>
+                  <Results cases={results} />
+                  <label>
+                    Verdict
+                    <select
+                      disabled={busy}
+                      required
+                      value={
+                        decision.approve === null
+                          ? ""
+                          : decision.approve
+                            ? "approve"
+                            : "reject"
+                      }
+                      onChange={(e) =>
+                        edit({
+                          reviews: {
+                            ...p.reviews,
+                            [patch.id]: {
+                              ...decision,
+                              approve: e.target.value
+                                ? e.target.value === "approve"
+                                : null,
+                            },
+                          },
+                        })
+                      }
+                    >
+                      <option value="">Choose a verdict</option>
+                      <option value="approve">Approve</option>
+                      <option value="reject">Request changes</option>
+                    </select>
+                  </label>
+                  <label>
+                    Reason
+                    <select
+                      disabled={busy}
+                      required
+                      value={decision.reason}
+                      onChange={(e) =>
+                        edit({
+                          reviews: {
+                            ...p.reviews,
+                            [patch.id]: { ...decision, reason: e.target.value },
+                          },
+                        })
+                      }
+                    >
+                      <option value="">Choose a reason</option>
+                      {lab.reasons.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              )}
+              <div className={s.actions}>
+                <button className={s.primary} disabled={busy}>
+                  {isDev
+                    ? "Run checks"
+                    : isTest
+                      ? "Check test"
+                      : isReview
+                        ? "Submit review"
+                        : "Check diagnosis"}
+                  <ArrowRight />
+                </button>
+                {isDev && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void play(trace.length ? trace : example, true)
+                    }
+                  >
+                    Try draft
+                  </button>
+                )}
+                {hints < 3 && (
+                  <button
+                    className={s.hint}
+                    type="button"
+                    onClick={() =>
+                      update({ hints: { ...p.hints, [role]: hints + 1 } })
+                    }
+                  >
+                    <Lightbulb />
+                    Hint {hints + 1} of 3
+                  </button>
+                )}
+              </div>
+            </form>
+
+            <div role="status">
+              {busy
+                ? "Running JavaScript in isolation…"
+                : outcome && (
+                    <p className={outcome.passed ? s.pass : s.error}>
+                      {outcome.message}
+                    </p>
+                  )}
+            </div>
+            {busy && (
+              <button
+                onClick={() => {
+                  stop();
+                  report("Run stopped. No score changed.");
+                }}
+              >
+                Stop
+              </button>
+            )}
+            {retry && <button onClick={retry}>Retry</button>}
+            {p.earned[role] && (
+              <a className={s.next} href={link(lab, remaining ?? "debrief")}>
+                {remaining ? "Continue to " + title(remaining) : "View debrief"}
+                <ArrowRight />
+              </a>
+            )}
+            {isReview && !p.earned.reviewer && decision.passed && (
+              <p>Select another patch to finish your review.</p>
+            )}
+            {lab.hints.slice(0, hints).map((h, i) => (
+              <p className={s.tip} key={i}>
+                Hint {i + 1} · {h}
+              </p>
+            ))}
+            {isDev && (
+              <>
+                <Results
+                  cases={results}
+                  stale={results.length > 0 && results[0].source !== p.source}
+                />
+                <div className={s.bar}>
+                  <small>Escape then Tab to leave the editor.</small>
+                  <button onClick={() => setPlain(!plain)}>
+                    {plain ? "Code editor" : "Plain text"}
+                  </button>
+                </div>
+                <div className={s.editor}>
+                  {plain ? (
+                    <textarea
+                      spellCheck={false}
+                      aria-label="JavaScript draft"
+                      rows={14}
+                      value={p.source}
+                      onChange={(e) => changeSource(e.target.value)}
+                    />
+                  ) : (
+                    <Suspense fallback={<p>Loading editor…</p>}>
+                      <Editor
+                        value={p.source}
+                        onChange={changeSource}
+                        onLimit={() =>
+                          report("Draft exceeds the 16 KiB limit.")
+                        }
+                      />
+                    </Suspense>
+                  )}
+                </div>
+                <details>
+                  <summary>Original function</summary>
+                  <pre>{lab.original}</pre>
+                </details>
+                <button
+                  onClick={() =>
+                    confirm("Replace this draft with the original function?") &&
+                    changeSource(lab.original)
+                  }
+                >
+                  Restore original
+                </button>
+                {staleDraft && (
+                  <button
+                    onClick={() =>
+                      confirm(
+                        "Replace this draft with one from an older revision?",
+                      ) && changeSource(staleDraft)
+                    }
+                  >
+                    Recover older draft
+                  </button>
+                )}
+              </>
+            )}
+          </section>
+        </div>
+        <section className={s.evidence} id="Evidence" tabIndex={-1}>
+          <div className={s.bar}>
+            <h2>
+              <ListOrdered /> Evidence · {trace.length}{" "}
+              {trace.length === 1 ? "event" : "events"}
+            </h2>
+            <button
+              onClick={() => {
+                stop();
+                setRows([]);
+                edit({
+                  traces: { ...p.traces, [role]: [] },
+                  ...(role === "detective" ? { event: 0 } : {}),
+                });
+              }}
+            >
+              <RotateCcw />
+              Restart simulation
+            </button>
+          </div>
+          <Evidence lab={lab} actions={trace} rows={rows} />
+        </section>
+      </div>
+      <div className={s.bar}>
+        <button
+          onClick={() => {
+            if (
+              show ||
+              confirm("Reveal the solution? This will not award credit.")
+            )
+              setShow(!show);
+          }}
+        >
+          {show ? "Hide solution" : "Reveal solution"}
+        </button>
+        <button
+          onClick={() => {
+            if (
+              confirm(
+                "Permanently clear all drafts, traces and progress for this lab?",
+              )
+            ) {
+              reset();
+              resetView();
+            }
+          }}
+        >
+          Clear lab data
+        </button>
+      </div>
+      {show && (
+        <div className={s.paper}>
+          <p>{lab.debrief}</p>
+          <Diff lab={lab} source={lab.reference} />
+        </div>
+      )}
+    </>
+  );
+}
+function Results({ cases, stale }: { cases: CaseResult[]; stale?: boolean }) {
+  return (
+    <>
+      {stale && <p>Stale results · Run checks again.</p>}
+      {cases.map((c) => (
+        <details key={c.id}>
+          <summary>
+            {c.passed ? "Pass" : "Fail"} · {c.title} · Step {c.step}
+          </summary>
+          <pre>
+            Actual{"\n"}
+            {JSON.stringify(c.actual, null, 2)}
+            {"\n"}Expected{"\n"}
+            {JSON.stringify(c.expected, null, 2)}
+          </pre>
+        </details>
+      ))}
+    </>
+  );
+}

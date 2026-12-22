@@ -1,0 +1,330 @@
+import { useState, useLayoutEffect, useEffect } from "react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  Search,
+  CodeXml,
+  ListChecks,
+  GitPullRequest,
+  FlaskConical,
+} from "lucide-react";
+import { catalog, type Lab } from "../content";
+import { load, roles, type Role, type Progress } from "../session";
+import { Art } from "./Art";
+import { Workbench } from "./Workbench";
+import s from "./App.module.css";
+
+const repo = "https://github.com/d1vyom/BreakLab";
+const order = ["shop", "receipt", "search"];
+const labs = [...catalog].sort(
+  (a, b) => order.indexOf(a.view.kind) - order.indexOf(b.view.kind),
+);
+const icons = {
+  detective: Search,
+  tester: ListChecks,
+  developer: CodeXml,
+  reviewer: GitPullRequest,
+};
+export const title = (role: Role) => role[0].toUpperCase() + role.slice(1);
+export const link = (lab: Lab, role: Role | "debrief") =>
+  "#/lab/" + lab.id + "/" + role;
+const number = (lab: Lab) => String(labs.indexOf(lab) + 1).padStart(2, "0");
+export const next = (p: Progress) => roles.find((r) => !p.earned[r]);
+export function Count({ p }: { p: Progress }) {
+  return (
+    <span className={s.count}>
+      {roles.filter((r) => p.earned[r]).length} of 4 roles complete
+    </span>
+  );
+}
+export function Tabs({
+  lab,
+  p,
+  active,
+}: {
+  lab: Lab;
+  p: Progress;
+  active?: Role;
+}) {
+  return (
+    <nav
+      aria-label={lab.title + " roles"}
+      className={active ? s.tabs : s.paths}
+    >
+      {roles.map((r) => {
+        const Icon = p.earned[r] ? Check : icons[r];
+        return (
+          <a
+            key={r}
+            href={link(lab, r)}
+            aria-current={r === active ? "page" : undefined}
+          >
+            <Icon />
+            {title(r)}
+            {p.earned[r] && <span className={s.sr}> completed</span>}
+          </a>
+        );
+      })}
+    </nav>
+  );
+}
+function Author({ lab }: { lab: Lab }) {
+  return (
+    <>
+      by <a href={lab.author.url}>{lab.author.name}</a>
+    </>
+  );
+}
+function Library() {
+  const entries = labs.map((lab) => ({ lab, p: load(lab) }));
+  const recent = [...entries].sort((a, b) => b.p.visited - a.p.visited);
+  const first = recent.find((e) => next(e.p)) ?? recent[0];
+  return (
+    <>
+      <div className={s.intro}>
+        <h1>Debugging labs</h1>
+        <p>
+          One bug, four roles. Reproduce it, write a test, fix the code and
+          review a patch.
+        </p>
+      </div>
+      {[first, ...entries.filter((e) => e !== first)].map(({ lab, p }, i) => {
+        const featured = i === 0;
+        const target = !next(p)
+          ? "debrief"
+          : p.visited
+            ? p.lastRole
+            : "detective";
+        return (
+          <article className={featured ? s.feature : s.row} key={lab.id}>
+            <div className={s.art}>
+              <Art kind={lab.view.kind} />
+            </div>
+            <div className={s.summary}>
+              <div className={s.meta}>
+                <b>Lab {number(lab)}</b>
+                {lab.concept}
+                <span>{lab.difficulty}</span>
+              </div>
+              <h2>
+                <a href={link(lab, target)}>
+                  {featured ? lab.report : lab.title}
+                </a>
+              </h2>
+              <div className={s.byline}>
+                {featured && <>{lab.title} </>}
+                <Author lab={lab} />
+              </div>
+              {featured && (
+                <div className={s.actions}>
+                  <a className={s.primary} href={link(lab, target)}>
+                    {target === "debrief"
+                      ? "View debrief"
+                      : p.visited
+                        ? "Resume " + title(target)
+                        : "Start investigating"}
+                    <ArrowRight />
+                  </a>
+                  <Count p={p} />
+                </div>
+              )}
+            </div>
+            {!featured && (
+              <div className={s.edge}>
+                <Count p={p} />
+                <a href={link(lab, target)}>
+                  {target === "debrief"
+                    ? "Debrief"
+                    : p.visited
+                      ? "Resume"
+                      : "Open lab"}
+                  <ArrowRight />
+                </a>
+              </div>
+            )}
+            <Tabs lab={lab} p={p} />
+          </article>
+        );
+      })}
+    </>
+  );
+}
+export function Diff({ lab, source }: { lab: Lab; source: string }) {
+  const old = lab.original.trimEnd().split("\n"),
+    updated = source.trimEnd().split("\n");
+  while (old.length && old[0] === updated[0]) {
+    old.shift();
+    updated.shift();
+  }
+  while (old.length && old.at(-1) === updated.at(-1)) {
+    old.pop();
+    updated.pop();
+  }
+  return (
+    <div className={s.diff}>
+      <div>
+        <span>Removed</span>
+        <pre>{old.join("\n") || "—"}</pre>
+      </div>
+      <div>
+        <span>Added</span>
+        <pre>{updated.join("\n") || "—"}</pre>
+      </div>
+    </div>
+  );
+}
+function Debrief({ lab }: { lab: Lab }) {
+  const p = load(lab),
+    remaining = next(p),
+    other = labs.find((l) => l !== lab && next(load(l)));
+  return (
+    <article className={s.paper}>
+      <Count p={p} />
+      <h1 tabIndex={-1}>{lab.title} · Debrief</h1>
+      {remaining ? (
+        <a className={s.primary} href={link(lab, remaining)}>
+          Resume {title(remaining)}
+        </a>
+      ) : (
+        <>
+          <p>{lab.debrief}</p>
+          <Diff lab={lab} source={lab.reference} />
+          <h2>Patch review</h2>
+          {lab.candidates.map((c) => (
+            <p key={c.id}>
+              <strong>{c.title}</strong> · {c.pitfall}
+            </p>
+          ))}
+          <p>
+            Lab <Author lab={lab} />
+          </p>
+          <div className={s.actions}>
+            {other ? (
+              <a className={s.primary} href={link(other, next(load(other))!)}>
+                Next lab · {other.title}
+                <ArrowRight />
+              </a>
+            ) : (
+              <a href="#/contribute">Contribute</a>
+            )}
+            <a href="#/">Library</a>
+            <a href={link(lab, "detective")}>Replay</a>
+          </div>
+        </>
+      )}
+      <Tabs lab={lab} p={p} />
+    </article>
+  );
+}
+function Contribute() {
+  return (
+    <article className={s.paper}>
+      <span className={s.meta}>Open source</span>
+      <h1>Contribute a lab</h1>
+      <p>
+        Bring a bug you wish someone had explained. Start with a short report
+        and the smallest sequence that reproduces it.
+      </p>
+      <div className={s.actions}>
+        <a
+          className={s.primary}
+          href={
+            repo +
+            "/issues/new?title=Lab%20proposal%20-%20&body=" +
+            encodeURIComponent(
+              "Report\n\nSteps to reproduce\n\nExpected behavior\n\nWhat a learner will discover\n",
+            )
+          }
+        >
+          Propose a lab <ArrowUpRight />
+        </a>
+        <a href={repo + "/issues"}>Browse issues</a>
+      </div>
+      <h2>Inside a lab folder</h2>
+      <p>
+        Copy the{" "}
+        <a href={repo + "/tree/main/labs/vanishing-cart"}>
+          Vanishing cart example
+        </a>{" "}
+        into a new folder under <code>labs/</code>. Set the report, hints and
+        author credit in <code>manifest.json</code> and choose controls in{" "}
+        <code>view.json</code>.
+      </p>
+      <p>
+        Pair a broken <code>original.js</code> with a working{" "}
+        <code>reference.js</code>. Include review patches, their verdicts in{" "}
+        <code>candidates.json</code> and expected states for every event in{" "}
+        <code>fixtures.json</code>.
+      </p>
+      <a href={repo + "/blob/main/CONTRIBUTING.md"}>
+        Read the author guide <ArrowUpRight />
+      </a>
+    </article>
+  );
+}
+function Route({ hash }: { hash: string }) {
+  if (hash === "#/") return <Library />;
+  if (hash === "#/contribute") return <Contribute />;
+  const match = /^#\/lab\/([^/]+)\/([^/]+)$/.exec(hash);
+  const lab = labs.find((l) => l.id === match?.[1]),
+    role = roles.find((r) => r === match?.[2]);
+  if (lab && role)
+    return <Workbench lab={lab} role={role} number={number(lab)} />;
+  if (lab && match?.[2] === "debrief") return <Debrief lab={lab} />;
+  return (
+    <article className={s.paper}>
+      <h1>Lab or role unavailable</h1>
+      <a href="#/">All labs</a>
+    </article>
+  );
+}
+export function App() {
+  const [hash, setHash] = useState(location.hash || "#/");
+  useEffect(() => {
+    const change = () => setHash(location.hash || "#/");
+    window.addEventListener("hashchange", change);
+    return () => window.removeEventListener("hashchange", change);
+  }, []);
+  useLayoutEffect(() => {
+    const h = document.querySelector("h1");
+    if (h) {
+      h.tabIndex = -1;
+      h.focus({ preventScroll: true });
+      document.title = h.textContent + " · BreakLab";
+    }
+    window.scrollTo(0, 0);
+  }, [hash]);
+  return (
+    <>
+      <header className={s.header}>
+        <nav aria-label="Main">
+          <a className={s.logo} href="#/">
+            <FlaskConical />
+            BreakLab
+          </a>
+          <a href="#/" aria-current={hash === "#/" ? "page" : undefined}>
+            Labs
+          </a>
+          <a
+            href="#/contribute"
+            aria-current={hash === "#/contribute" ? "page" : undefined}
+          >
+            Contribute
+          </a>
+          <a href={repo}>
+            GitHub
+            <ArrowUpRight />
+          </a>
+        </nav>
+      </header>
+      <main key={hash}>
+        <Route hash={hash} />
+      </main>
+      <footer>
+        BreakLab · JavaScript practice{" "}
+        <span>Progress stays in this browser</span>
+      </footer>
+    </>
+  );
+}
