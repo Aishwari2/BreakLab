@@ -1,0 +1,332 @@
+[
+  {
+    "id": "twice",
+    "title": "Two notebooks",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 2,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 2,
+          "pencil": 0
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "value": 0,
+        "path": "cart.notebook"
+      },
+      "seed": {
+        "step": 3,
+        "value": 1,
+        "path": "cart.notebook"
+      }
+    }
+  },
+  {
+    "id": "single",
+    "title": "One notebook",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 2,
+        "value": 0,
+        "path": "cart.notebook"
+      },
+      "seed": "pass"
+    }
+  },
+  {
+    "id": "mixed",
+    "title": "Both products and repeated reload",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "reload"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 2
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 2
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 2
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 2
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 2
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 2
+        }
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 4,
+        "value": 0,
+        "path": "cart.notebook"
+      },
+      "seed": {
+        "step": 4,
+        "value": 0,
+        "path": "cart.pencil"
+      }
+    }
+  },
+  {
+    "id": "fresh",
+    "title": "Fresh cart",
+    "actions": [
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 0
+        }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "seed": {
+        "step": 1,
+        "value": 1,
+        "path": "cart.notebook"
+      }
+    }
+  },
+  {
+    "id": "clear",
+    "title": "Clear before reload",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "add",
+        "sku": "notebook"
+      },
+      {
+        "type": "clear"
+      },
+      {
+        "type": "reload"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 1,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 1,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 0
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 0
+        }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "seed": {
+        "step": 4,
+        "value": 1,
+        "path": "cart.notebook"
+      }
+    }
+  },
+  {
+    "id": "control",
+    "title": "Add and clear",
+    "actions": [
+      {
+        "type": "add",
+        "sku": "pencil"
+      },
+      {
+        "type": "clear"
+      }
+    ],
+    "expected": [
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 1
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 1
+        }
+      },
+      {
+        "cart": {
+          "notebook": 0,
+          "pencil": 0
+        },
+        "saved": {
+          "notebook": 0,
+          "pencil": 0
+        }
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "seed": "pass"
+    }
+  }
+]

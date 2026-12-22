@@ -4,6 +4,7 @@ import tseslint from "typescript-eslint";
 export default [
   {
     ignores: [
+      ".superpowers/**",
       "dist/**",
       "coverage/**",
       "test-results/**",

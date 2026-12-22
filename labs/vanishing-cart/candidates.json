@@ -1,0 +1,9 @@
+[
+  {
+    "id": "seed",
+    "title": "Restore a default cart",
+    "approve": false,
+    "reason": "seed",
+    "pitfall": "One notebook looks right after a single add. It also appears in an empty cart."
+  }
+]

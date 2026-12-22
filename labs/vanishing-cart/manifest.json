@@ -1,0 +1,52 @@
+{
+  "id": "vanishing-cart",
+  "revision": 1,
+  "title": "Vanishing cart",
+  "concept": "State persistence",
+  "report": "Why did my cart disappear after refresh?",
+  "difficulty": "Easy",
+  "author": {
+    "name": "d1vyom",
+    "url": "https://github.com/d1vyom"
+  },
+  "hints": [
+    "Try adding two notebooks. Which event makes them disappear?",
+    "Compare cart with saved immediately after reloading.",
+    "The reload branch needs a copy of the saved quantities."
+  ],
+  "causes": [
+    {
+      "id": "add",
+      "label": "Add never saves the items."
+    },
+    {
+      "id": "restore",
+      "label": "Reload ignores saved quantities."
+    },
+    {
+      "id": "limit",
+      "label": "The cart allows only one of each item."
+    }
+  ],
+  "cause": "restore",
+  "reasons": [
+    {
+      "id": "copies",
+      "label": "It restores both saved quantities."
+    },
+    {
+      "id": "seed",
+      "label": "It always puts one notebook in the cart."
+    },
+    {
+      "id": "clear",
+      "label": "Clear leaves saved items behind."
+    }
+  ],
+  "target": {
+    "action": "reload",
+    "fields": ["cart.notebook", "cart.pencil"]
+  },
+  "example": "twice",
+  "debrief": "Reload replaced the visible cart with zeros. Copying saved restores each quantity. Add two notebooks, reload and check that both remain."
+}
