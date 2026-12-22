@@ -1,0 +1,52 @@
+{
+  "id": "stale-search",
+  "revision": 1,
+  "author": {
+    "name": "d1vyom",
+    "url": "https://github.com/d1vyom"
+  },
+  "title": "Stale search",
+  "difficulty": "Intermediate",
+  "concept": "Event ordering",
+  "report": "The search shows results for a request that is no longer current.",
+  "hints": [
+    "Search ca and then cat. Deliver the second response before the first.",
+    "Compare the number on each response with Latest request. What should happen after Clear?",
+    "Remove every delivered request from pending, but replace results only when its ID matches latest."
+  ],
+  "causes": [
+    {
+      "id": "clear",
+      "label": "Clear cancels all requests."
+    },
+    {
+      "id": "ids",
+      "label": "Searching twice reuses the same request ID."
+    },
+    {
+      "id": "stale",
+      "label": "Delivery replaces results without checking the latest request ID."
+    }
+  ],
+  "cause": "stale",
+  "reasons": [
+    {
+      "id": "repeat",
+      "label": "An older response for the same query can still overwrite fresh results."
+    },
+    {
+      "id": "clear",
+      "label": "It restores old results immediately after Clear."
+    },
+    {
+      "id": "matching",
+      "label": "Matching the query always identifies the latest request."
+    }
+  ],
+  "target": {
+    "action": "deliver",
+    "fields": ["results"]
+  },
+  "example": "reverse",
+  "debrief": "Delivery order can differ from search order. Remove the delivered request from pending, then update results only for the latest ID. Search ca, then cat, deliver #2 and finally #1. The first result should remain cat #2."
+}

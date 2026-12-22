@@ -1,0 +1,9 @@
+[
+  {
+    "id": "query",
+    "title": "Match the query text",
+    "approve": false,
+    "reason": "repeat",
+    "pitfall": "Search ca, cat, then ca again. Both #1 and #3 match the text ca. Only #3 can supply the current result."
+  }
+]

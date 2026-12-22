@@ -1,0 +1,539 @@
+[
+  {
+    "id": "reverse",
+    "title": "Newest response first",
+    "actions": [
+      {
+        "type": "search",
+        "id": 1,
+        "query": "ca"
+      },
+      {
+        "type": "search",
+        "id": 2,
+        "query": "cat"
+      },
+      {
+        "type": "deliver",
+        "id": 2
+      },
+      {
+        "type": "deliver",
+        "id": 1
+      }
+    ],
+    "expected": [
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          },
+          {
+            "id": 2,
+            "query": "cat"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          }
+        ],
+        "results": ["cat #2"]
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [],
+        "results": ["cat #2"]
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 4,
+        "path": "results",
+        "value": ["ca #1"]
+      },
+      "query": "pass"
+    }
+  },
+  {
+    "id": "normal",
+    "title": "One request at a time",
+    "actions": [
+      {
+        "type": "search",
+        "id": 1,
+        "query": "ca"
+      },
+      {
+        "type": "deliver",
+        "id": 1
+      },
+      {
+        "type": "search",
+        "id": 2,
+        "query": "cat"
+      },
+      {
+        "type": "deliver",
+        "id": 2
+      }
+    ],
+    "expected": [
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [],
+        "results": ["ca #1"]
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 2,
+            "query": "cat"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [],
+        "results": ["cat #2"]
+      }
+    ],
+    "outcomes": {
+      "original": "pass",
+      "query": "pass"
+    }
+  },
+  {
+    "id": "waiting",
+    "title": "Older response while waiting",
+    "actions": [
+      {
+        "type": "search",
+        "id": 1,
+        "query": "ca"
+      },
+      {
+        "type": "search",
+        "id": 2,
+        "query": "cat"
+      },
+      {
+        "type": "deliver",
+        "id": 1
+      },
+      {
+        "type": "deliver",
+        "id": 2
+      }
+    ],
+    "expected": [
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          },
+          {
+            "id": 2,
+            "query": "cat"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 2,
+            "query": "cat"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [],
+        "results": ["cat #2"]
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 3,
+        "path": "results",
+        "value": ["ca #1"]
+      },
+      "query": "pass"
+    }
+  },
+  {
+    "id": "cleared",
+    "title": "Reverse delivery after Clear",
+    "actions": [
+      {
+        "type": "search",
+        "id": 1,
+        "query": "ca"
+      },
+      {
+        "type": "search",
+        "id": 2,
+        "query": "cat"
+      },
+      {
+        "type": "clear"
+      },
+      {
+        "type": "deliver",
+        "id": 2
+      },
+      {
+        "type": "deliver",
+        "id": 1
+      }
+    ],
+    "expected": [
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          },
+          {
+            "id": 2,
+            "query": "cat"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "",
+        "latest": null,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          },
+          {
+            "id": 2,
+            "query": "cat"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "",
+        "latest": null,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "",
+        "latest": null,
+        "pending": [],
+        "results": []
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 4,
+        "path": "results",
+        "value": ["cat #2"]
+      },
+      "query": "pass"
+    }
+  },
+  {
+    "id": "repeat",
+    "title": "Repeat ca after cat",
+    "actions": [
+      {
+        "type": "search",
+        "id": 1,
+        "query": "ca"
+      },
+      {
+        "type": "search",
+        "id": 2,
+        "query": "cat"
+      },
+      {
+        "type": "search",
+        "id": 3,
+        "query": "ca"
+      },
+      {
+        "type": "deliver",
+        "id": 3
+      },
+      {
+        "type": "deliver",
+        "id": 1
+      },
+      {
+        "type": "deliver",
+        "id": 2
+      }
+    ],
+    "expected": [
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          },
+          {
+            "id": 2,
+            "query": "cat"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "ca",
+        "latest": 3,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          },
+          {
+            "id": 2,
+            "query": "cat"
+          },
+          {
+            "id": 3,
+            "query": "ca"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "ca",
+        "latest": 3,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          },
+          {
+            "id": 2,
+            "query": "cat"
+          }
+        ],
+        "results": ["ca #3"]
+      },
+      {
+        "query": "ca",
+        "latest": 3,
+        "pending": [
+          {
+            "id": 2,
+            "query": "cat"
+          }
+        ],
+        "results": ["ca #3"]
+      },
+      {
+        "query": "ca",
+        "latest": 3,
+        "pending": [],
+        "results": ["ca #3"]
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 5,
+        "path": "results",
+        "value": ["ca #1"]
+      },
+      "query": {
+        "step": 5,
+        "path": "results",
+        "value": ["ca #1"]
+      }
+    }
+  },
+  {
+    "id": "restart",
+    "title": "Search again after Clear",
+    "actions": [
+      {
+        "type": "search",
+        "id": 1,
+        "query": "ca"
+      },
+      {
+        "type": "clear"
+      },
+      {
+        "type": "search",
+        "id": 2,
+        "query": "cat"
+      },
+      {
+        "type": "deliver",
+        "id": 1
+      },
+      {
+        "type": "deliver",
+        "id": 2
+      },
+      {
+        "type": "clear"
+      }
+    ],
+    "expected": [
+      {
+        "query": "ca",
+        "latest": 1,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "",
+        "latest": null,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 1,
+            "query": "ca"
+          },
+          {
+            "id": 2,
+            "query": "cat"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [
+          {
+            "id": 2,
+            "query": "cat"
+          }
+        ],
+        "results": []
+      },
+      {
+        "query": "cat",
+        "latest": 2,
+        "pending": [],
+        "results": ["cat #2"]
+      },
+      {
+        "query": "",
+        "latest": null,
+        "pending": [],
+        "results": []
+      }
+    ],
+    "outcomes": {
+      "original": {
+        "step": 4,
+        "path": "results",
+        "value": ["ca #1"]
+      },
+      "query": "pass"
+    }
+  }
+]

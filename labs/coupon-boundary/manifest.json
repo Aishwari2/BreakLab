@@ -1,0 +1,52 @@
+{
+  "id": "coupon-boundary",
+  "revision": 1,
+  "author": {
+    "name": "d1vyom",
+    "url": "https://github.com/d1vyom"
+  },
+  "title": "Coupon boundary",
+  "difficulty": "Easy",
+  "concept": "Conditions",
+  "report": "SAVE10 promises 10% off orders of ₹500 or more. Why did checkout give me no discount?",
+  "hints": [
+    "Compare the same code at ₹499, ₹500 and ₹501.",
+    "The receipt shows rupees. Check the subtotal in paise just before Apply.",
+    "Look for a comparison that excludes exactly 50000 paise."
+  ],
+  "causes": [
+    {
+      "id": "code",
+      "label": "Checkout never accepts SAVE10."
+    },
+    {
+      "id": "threshold",
+      "label": "The minimum order check excludes the exact threshold."
+    },
+    {
+      "id": "stack",
+      "label": "Apply subtracts the discount twice."
+    }
+  ],
+  "cause": "threshold",
+  "reasons": [
+    {
+      "id": "early",
+      "label": "An order below ₹500 now receives the discount."
+    },
+    {
+      "id": "integer",
+      "label": "With integer paise, the first eligible subtotal is exactly ₹500."
+    },
+    {
+      "id": "invalid",
+      "label": "It gives a discount even with INVALID."
+    }
+  ],
+  "target": {
+    "action": "apply",
+    "fields": ["discount"]
+  },
+  "example": "boundary",
+  "debrief": "A strict greater-than check skipped the minimum order itself. Use an inclusive comparison at 50000 paise. Test ₹499, ₹500 and ₹501 with SAVE10 and check that applying twice still gives one discount."
+}

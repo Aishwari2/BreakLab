@@ -1,0 +1,16 @@
+[
+  {
+    "id": "lower",
+    "title": "Patch A · Shift the threshold",
+    "approve": false,
+    "reason": "early",
+    "pitfall": "Lowering the minimum by a whole rupee lets ₹499 orders through."
+  },
+  {
+    "id": "strict",
+    "title": "Patch B · Shift by one paisa",
+    "approve": true,
+    "reason": "integer",
+    "pitfall": "Amounts are whole paise. Above 49999 is equivalent to at least 50000."
+  }
+]
