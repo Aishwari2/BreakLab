@@ -135,9 +135,10 @@ export async function execute(
   const deadline = performance.now() + 250;
   const expired = () => performance.now() >= deadline;
   const trace: State[] = [];
-  let remaining = 65536;
+  let remaining = 65536 - 2; // Opening and closing trace brackets.
   let state = initial;
   for (const [index, action] of actions.entries()) {
+    if (index > 0) remaining -= 1; // Comma before this snapshot.
     const step = index + 1;
     const vm = module.newContext();
     try {

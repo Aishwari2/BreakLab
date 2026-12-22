@@ -63,6 +63,22 @@ it("limits cumulative UTF-8 bytes and identifies the failing step", async () => 
     execute('function step(){return {x:"界".repeat(12000)}}', {}, [{}, {}]),
   ).rejects.toMatchObject({ kind: "resource", step: 2 });
 });
+it.each([
+  { steps: 1, last: 65526 },
+  { steps: 2, last: 32759 },
+])(
+  "counts JSON trace punctuation for $steps step(s)",
+  async ({ steps, last }) => {
+    const source = 'function step(s,a){return {x:"x".repeat(a.size)}}';
+    const actions = steps === 1 ? [] : [{ size: 32758 }];
+    const run = (size: number) => execute(source, {}, [...actions, { size }]);
+    expect(JSON.stringify(await run(last))).toHaveLength(65536);
+    await expect(run(last + 1)).rejects.toMatchObject({
+      kind: "resource",
+      step: steps,
+    });
+  },
+);
 it("rejects traces over 20 actions", async () => {
   await expect(
     execute("function step(s){return s}", {}, Array(21).fill({})),
