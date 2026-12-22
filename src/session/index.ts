@@ -36,7 +36,7 @@ const schema = z.strictObject({
   earned: z.strictObject(byRole(z.boolean())),
   event: z.int().min(0).max(20),
   cause: z.string(),
-  test: assertion,
+  test: assertion.catch(() => ({ actions: [], field: "", value: "" })),
   accepted: assertion.nullable(),
   candidate: z.string(),
   reviews: z.record(z.string(), decision),
@@ -98,10 +98,11 @@ export function load(lab: Lab): Progress {
       key(p) !== key(lab) ||
       !lab.candidates.some((c) => c.id === p.candidate) ||
       Object.keys(p.reviews).length !== lab.candidates.length ||
-      (p.cause && !lab.causes.some((c) => c.id === p.cause)) ||
-      !lab.view.fields.some((f) => f.path === p.test.field)
+      (p.cause && !lab.causes.some((c) => c.id === p.cause))
     )
       return fresh(lab);
+    if (!lab.view.fields.some((f) => f.path === p.test.field))
+      p.test = fresh(lab).test;
     for (const actions of Object.values(p.traces))
       validateActions(lab, actions);
     try {
@@ -167,6 +168,8 @@ export function editSource(p: Progress, source: string): Progress {
     : { ...p, source, earned: { ...p.earned, developer: false } };
 }
 
+// Keep unresolved edits local to this tab until the learner chooses a version.
+const conflicts = new Map<string, Progress>();
 function controller(lab: Lab, role: Role) {
   const k = key(lab);
   let baseline = read(k);
@@ -206,6 +209,7 @@ function controller(lab: Lab, role: Role) {
   function update(patch: Partial<Progress>) {
     stop();
     if (patch.source !== undefined && !fitsSource(patch.source)) return;
+    if (patch.test && !assertion.safeParse(patch.test).success) return;
     const before = state.progress;
     let p = { ...before, ...patch, lastRole: role, visited: Date.now() };
     if (p.source !== before.source)
@@ -230,6 +234,7 @@ function controller(lab: Lab, role: Role) {
   }
   function resolve(choice: "reload" | "keep") {
     stop();
+    conflicts.delete(k);
     baseline = read(k);
     if (choice === "reload") publish({ progress: load(lab), status: "saved" });
     else {
@@ -266,7 +271,9 @@ function controller(lab: Lab, role: Role) {
     window.addEventListener("pagehide", flush);
     window.addEventListener("storage", external);
     // The outgoing route may have flushed a pending draft after render.
-    if (read(k) !== baseline) resolve("reload");
+    const pending = conflicts.get(k);
+    if (pending) publish({ status: "conflict", progress: pending });
+    else if (read(k) !== baseline) resolve("reload");
     update({});
     return () => {
       notify = () => {};
@@ -274,6 +281,7 @@ function controller(lab: Lab, role: Role) {
       window.removeEventListener("storage", external);
       stop();
       flush();
+      if (state.status === "conflict") conflicts.set(k, state.progress);
     };
   }
   return {

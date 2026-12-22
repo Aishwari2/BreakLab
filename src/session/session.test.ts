@@ -266,3 +266,51 @@ test("an invalid pending action never discards the accepted test or developer dr
   expect(load(cart).accepted).toEqual(valid);
   expect(load(cart).test.actions).toEqual([]);
 });
+test("unresolved edits survive role changes and remount without overwriting another tab", () => {
+  const s = renderHook(
+    (role: "developer" | "tester") => useSession(cart, role),
+    { initialProps: "developer" as "developer" | "tester" },
+  );
+  act(() => s.result.current.update({ source: "mine" }));
+  save({ ...load(cart), source: "theirs" });
+  act(() => {
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: localStorage.key(0) }),
+    );
+  });
+  act(() => s.result.current.update({ source: "latest" }));
+  s.rerender("tester");
+  expect(s.result.current.status).toBe("conflict");
+  expect(s.result.current.progress.source).toBe("latest");
+  expect(load(cart).source).toBe("theirs");
+  s.unmount();
+  const next = renderHook(() => useSession(cart, "developer"));
+  expect(next.result.current.status).toBe("conflict");
+  act(() => next.result.current.resolve("keep"));
+  expect(load(cart).source).toBe("latest");
+  next.unmount();
+  const last = renderHook(() => useSession(cart, "developer"));
+  expect(last.result.current.status).toBe("saved");
+  last.unmount();
+});
+test("rejects oversized test edits without replacing the previous pending assertion", () => {
+  const s = renderHook(() => useSession(cart, "tester"));
+  act(() => s.result.current.update({ test: valid }));
+  act(() =>
+    s.result.current.update({ test: { ...valid, value: "a".repeat(121) } }),
+  );
+  expect(s.result.current.progress.test).toEqual(valid);
+  expect(load(cart).test).toEqual(valid);
+  s.unmount();
+});
+test("recovers from an oversized stored pending assertion independently", () => {
+  save({
+    ...load(cart),
+    accepted: valid,
+    source: "draft",
+    test: { ...valid, value: "a".repeat(121) },
+  });
+  expect(load(cart).accepted).toEqual(valid);
+  expect(load(cart).source).toBe("draft");
+  expect(load(cart).test.value).toBe("");
+});
