@@ -1,0 +1,297 @@
+import { useMemo, useSyncExternalStore } from "react";
+import { z } from "zod";
+import { same, validateActions, type Lab } from "../content";
+import { expectation } from "../grading/roles";
+import type { Action } from "../runner/engine";
+
+export const roles = ["detective", "tester", "developer", "reviewer"] as const;
+export type Role = (typeof roles)[number];
+const byRole = <T>(value: T) => ({
+  detective: value,
+  tester: value,
+  developer: value,
+  reviewer: value,
+});
+const trace = z.array(z.record(z.string(), z.json())).max(20) as z.ZodType<
+  Action[]
+>;
+const assertion = z.strictObject({
+  actions: trace,
+  field: z.string(),
+  value: z.string().max(120),
+});
+const decision = z.strictObject({
+  approve: z.boolean().nullable(),
+  reason: z.string(),
+  passed: z.boolean(),
+});
+const schema = z.strictObject({
+  id: z.string(),
+  revision: z.int().positive(),
+  lastRole: z.enum(roles),
+  visited: z.int().nonnegative(),
+  source: z.string().refine(fitsSource),
+  traces: z.strictObject(byRole(trace)),
+  hints: z.strictObject(byRole(z.int().min(0).max(3))),
+  earned: z.strictObject(byRole(z.boolean())),
+  event: z.int().min(0).max(20),
+  cause: z.string(),
+  test: assertion,
+  accepted: assertion.nullable(),
+  candidate: z.string(),
+  reviews: z.record(z.string(), decision),
+});
+export type Progress = z.infer<typeof schema>;
+type Status = "saved" | "saving" | "session-only" | "conflict";
+
+function fresh(lab: Lab): Progress {
+  return {
+    id: lab.id,
+    revision: lab.revision,
+    lastRole: "detective",
+    visited: 0,
+    source: lab.original,
+    traces: { detective: [], tester: [], developer: [], reviewer: [] },
+    hints: byRole(0),
+    earned: byRole(false),
+    event: 0,
+    cause: "",
+    test: { actions: [], field: lab.view.fields[0].path, value: "" },
+    accepted: null,
+    candidate: lab.candidates[0].id,
+    reviews: Object.fromEntries(
+      lab.candidates.map((c) => [
+        c.id,
+        { approve: null, reason: "", passed: false },
+      ]),
+    ),
+  };
+}
+
+const key = (p: Pick<Progress, "id" | "revision">) =>
+  "breaklab:v1:" + p.id + ":" + p.revision;
+const fallback = new Map<string, string>();
+function read(k: string) {
+  if (fallback.has(k)) return fallback.get(k)!;
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+}
+export function save(progress: Progress): void {
+  const k = key(progress);
+  const raw = JSON.stringify(progress);
+  try {
+    localStorage.setItem(k, raw);
+    fallback.delete(k);
+  } catch {
+    fallback.set(k, raw);
+  }
+}
+export function load(lab: Lab): Progress {
+  try {
+    const raw = read(key(lab));
+    if (!raw) return fresh(lab);
+    const p = schema.parse(JSON.parse(raw));
+    if (
+      key(p) !== key(lab) ||
+      !lab.candidates.some((c) => c.id === p.candidate) ||
+      Object.keys(p.reviews).length !== lab.candidates.length ||
+      (p.cause && !lab.causes.some((c) => c.id === p.cause)) ||
+      !lab.view.fields.some((f) => f.path === p.test.field)
+    )
+      return fresh(lab);
+    for (const actions of Object.values(p.traces))
+      validateActions(lab, actions);
+    try {
+      validateActions(lab, p.test.actions);
+    } catch {
+      p.test.actions = [];
+    }
+    if (p.accepted) {
+      validateActions(lab, p.accepted.actions);
+      if (expectation(lab, p.accepted) === undefined) return fresh(lab);
+    }
+    for (const c of lab.candidates) {
+      const d = p.reviews[c.id];
+      if (!d || (d.reason && !lab.reasons.some((r) => r.id === d.reason)))
+        return fresh(lab);
+    }
+    p.earned.reviewer = lab.candidates.every((c) => p.reviews[c.id].passed);
+    p.earned.tester = !!p.accepted;
+    return p;
+  } catch {
+    return fresh(lab);
+  }
+}
+
+function previousDraft(lab: Lab) {
+  try {
+    const prefix = "breaklab:v1:" + lab.id + ":";
+    const revisions = Object.keys(localStorage)
+      .filter((k) => k.startsWith(prefix))
+      .map((k) => Number(k.slice(prefix.length)))
+      .filter((n) => n < lab.revision)
+      .sort((a, b) => b - a);
+    for (const revision of revisions) {
+      const raw = read(key({ ...lab, revision }));
+      if (!raw) continue;
+      try {
+        const p = schema.parse(JSON.parse(raw));
+        if (
+          p.id === lab.id &&
+          p.revision === revision &&
+          p.source !== lab.original
+        )
+          return p.source;
+      } catch {
+        continue;
+      }
+    }
+  } catch {
+    /* Storage can be disabled. */
+  }
+  return null;
+}
+
+export function fitsSource(source: string) {
+  return (
+    source.length <= 16384 && new TextEncoder().encode(source).length <= 16384
+  );
+}
+
+export function editSource(p: Progress, source: string): Progress {
+  return source === p.source
+    ? p
+    : { ...p, source, earned: { ...p.earned, developer: false } };
+}
+
+function controller(lab: Lab, role: Role) {
+  const k = key(lab);
+  let baseline = read(k);
+  let state = {
+    progress: load(lab),
+    busy: false,
+    status: "saved" as Status,
+    staleDraft: previousDraft(lab),
+  };
+  let notify = () => {};
+  const publish = (patch: Partial<typeof state>) => {
+    state = { ...state, ...patch };
+    notify();
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let active: AbortController | undefined;
+  function stop() {
+    if (!active) return;
+    const job = active;
+    active = undefined;
+    job.abort();
+    publish({ busy: false });
+  }
+  function conflict() {
+    stop();
+    clearTimeout(timer);
+    publish({ status: "conflict" });
+  }
+  function flush() {
+    clearTimeout(timer);
+    if (state.status !== "saving") return;
+    if (read(k) !== baseline) return conflict();
+    save(state.progress);
+    baseline = JSON.stringify(state.progress);
+    publish({ status: fallback.has(k) ? "session-only" : "saved" });
+  }
+  function update(patch: Partial<Progress>) {
+    stop();
+    if (patch.source !== undefined && !fitsSource(patch.source)) return;
+    const before = state.progress;
+    let p = { ...before, ...patch, lastRole: role, visited: Date.now() };
+    if (p.source !== before.source)
+      p = editSource({ ...p, source: before.source }, p.source);
+    if (!same(p.accepted, before.accepted))
+      p.earned = { ...p.earned, developer: false };
+    p.earned = {
+      ...p.earned,
+      tester: !!p.accepted,
+      reviewer: lab.candidates.every((c) => p.reviews[c.id].passed),
+    };
+    clearTimeout(timer);
+    if (state.status === "conflict") return publish({ progress: p });
+    publish({ progress: p, status: "saving" });
+    if (patch.source !== undefined && Object.keys(patch).length === 1)
+      timer = setTimeout(flush, 300);
+    else flush();
+  }
+  function external(event: StorageEvent) {
+    if ((event.key === k || event.key === null) && read(k) !== baseline)
+      conflict();
+  }
+  function resolve(choice: "reload" | "keep") {
+    stop();
+    baseline = read(k);
+    if (choice === "reload") publish({ progress: load(lab), status: "saved" });
+    else {
+      publish({ status: "saving" });
+      flush();
+    }
+  }
+  function reset() {
+    update(fresh(lab));
+  }
+  async function operate<T>(
+    work: (p: Progress, signal: AbortSignal) => Promise<T>,
+    commit?: (value: T, p: Progress) => Partial<Progress>,
+  ) {
+    if (active) return;
+    const job = (active = new AbortController());
+    publish({ busy: true });
+    try {
+      const result = await work(state.progress, job.signal);
+      if (active !== job) return;
+      active = undefined;
+      publish({ busy: false });
+      if (commit) update(commit(result, state.progress));
+      return result;
+    } catch (error) {
+      if (job.signal.aborted) return;
+      active = undefined;
+      publish({ busy: false });
+      throw error;
+    }
+  }
+  function subscribe(listener: () => void) {
+    notify = listener;
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("storage", external);
+    // The outgoing route may have flushed a pending draft after render.
+    if (read(k) !== baseline) resolve("reload");
+    update({});
+    return () => {
+      notify = () => {};
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("storage", external);
+      stop();
+      flush();
+    };
+  }
+  return {
+    subscribe,
+    snapshot: () => state,
+    update,
+    stop,
+    reset,
+    resolve,
+    operate,
+  };
+}
+
+export function useSession(lab: Lab, role: Role) {
+  const session = useMemo(
+    () => controller(lab, role),
+    [lab.id, lab.revision, role],
+  );
+  const state = useSyncExternalStore(session.subscribe, session.snapshot);
+  return { ...state, ...session };
+}

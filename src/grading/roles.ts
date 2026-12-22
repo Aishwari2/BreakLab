@@ -1,0 +1,206 @@
+import {
+  observe,
+  same,
+  validateActions,
+  validateState,
+  type Lab,
+} from "../content";
+import { run } from "../runner/client";
+import { EngineError, type Action, type State } from "../runner/engine";
+
+export type Assertion = { actions: Action[]; field: string; value: string };
+
+export async function replay(
+  lab: Lab,
+  source: string,
+  actions: Action[],
+  signal: AbortSignal,
+  runner = run,
+) {
+  signal.throwIfAborted();
+  validateActions(lab, actions);
+  if (!actions.length) return [];
+  const rows = await runner(source, lab.view.initial, actions, signal);
+  signal.throwIfAborted();
+  if (rows.length !== actions.length) throw new EngineError("invalid-state", 1);
+  rows.forEach((row, i) => {
+    try {
+      validateState(lab, row);
+    } catch {
+      throw new EngineError("invalid-state", i + 1);
+    }
+  });
+  return rows;
+}
+
+export async function diagnose(
+  lab: Lab,
+  actions: Action[],
+  event: number,
+  cause: string,
+  signal: AbortSignal,
+  runner = run,
+) {
+  const actual = await replay(lab, lab.original, actions, signal, runner);
+  const expected = await replay(lab, lab.reference, actions, signal, runner);
+  const i = actual.findIndex(
+    (row, n) => !same(observe(lab, row), observe(lab, expected[n])),
+  );
+  if (
+    i < 0 ||
+    actions[i].type !== lab.target.action ||
+    !lab.target.fields.some(
+      (k) => observe(lab, actual[i])[k] !== observe(lab, expected[i])[k],
+    )
+  )
+    return { passed: false, message: "Reproduce the reported symptom first." };
+  if (event !== i + 1)
+    return {
+      passed: false,
+      message: "Compare adjacent events. Find the first visible difference.",
+    };
+  if (cause !== lab.cause)
+    return {
+      passed: false,
+      message: "Right event. Reconsider why the values changed.",
+    };
+  return {
+    passed: true,
+    message: "You found the first divergence and its cause.",
+  };
+}
+
+export function expectation(lab: Lab, test: Assertion) {
+  const field = lab.view.fields.find((f) => f.path === test.field);
+  if (!field || !test.actions.length || test.value.length > 120) return;
+  if (field.format === "first") return test.value;
+  if (
+    /^\d+(\.\d+)?$/.test(test.value.trim()) &&
+    Number.isFinite(Number(test.value))
+  )
+    return Number(test.value);
+}
+export async function checkTest(
+  lab: Lab,
+  test: Assertion,
+  signal: AbortSignal,
+  runner = run,
+) {
+  const value = expectation(lab, test);
+  if (value === undefined)
+    return {
+      passed: false,
+      message: "Add steps and enter a valid expected value for this field.",
+    };
+  const read = async (source: string) =>
+    observe(
+      lab,
+      (await replay(lab, source, test.actions, signal, runner)).at(-1)!,
+    )[test.field];
+  const original = await read(lab.original);
+  const reference = await read(lab.reference);
+  const passed = original !== value && reference === value;
+  return {
+    passed,
+    original,
+    reference,
+    message:
+      "Original " +
+      JSON.stringify(original) +
+      ", reference " +
+      JSON.stringify(reference) +
+      ". " +
+      (passed
+        ? "Regression caught."
+        : reference !== value
+          ? "Expected value must match the reference."
+          : "The original also passes."),
+  };
+}
+
+export type CaseResult = {
+  id: string;
+  title: string;
+  passed: boolean;
+  step: number;
+  actual: State;
+  expected: State;
+  source: string;
+};
+
+export async function suite(
+  lab: Lab,
+  source: string,
+  accepted: Assertion | null,
+  signal: AbortSignal,
+  fixtureId?: string,
+  runner = run,
+) {
+  const cases = lab.fixtures
+    .filter((f) => fixtureId === undefined || f.id === fixtureId)
+    .map(({ id, title, actions, expected }) => ({
+      id,
+      title,
+      actions,
+      expected,
+    }));
+  if (!cases.length) throw new Error("Unknown case");
+  if (accepted && !fixtureId) {
+    const { actions } = accepted;
+    const expected = await replay(lab, lab.reference, actions, signal, runner);
+    cases.push({
+      id: "@learner",
+      title: "Your regression test",
+      actions,
+      expected,
+    });
+  }
+  const rows: CaseResult[] = [];
+  for (const { id, title, actions, expected } of cases) {
+    const actual = await replay(lab, source, actions, signal, runner);
+    const mismatch = actual.findIndex((row, i) => !same(row, expected[i]));
+    const i = mismatch < 0 ? actual.length - 1 : mismatch;
+    rows.push({
+      id,
+      title,
+      source,
+      passed: mismatch < 0,
+      step: i + 1,
+      actual: actual[i],
+      expected: expected[i],
+    });
+  }
+  return rows;
+}
+
+export function review(
+  lab: Lab,
+  candidateId: string,
+  approve: boolean | null,
+  reason: string,
+  rows: CaseResult[],
+) {
+  const candidate = lab.candidates.find((c) => c.id === candidateId);
+  if (!candidate || approve === null || !reason)
+    return { passed: false, message: "Choose a verdict and a reason." };
+  const evidence = rows.filter((r) => r.source === candidate.source);
+  const supported = approve
+    ? lab.fixtures.every((f) => evidence.some((r) => r.id === f.id && r.passed))
+    : evidence.some(
+        (r) => !r.passed && lab.fixtures.some((f) => f.id === r.id),
+      );
+  if (!supported)
+    return {
+      passed: false,
+      message: approve
+        ? "Approval needs a passing full suite."
+        : "Find a failing case for this patch.",
+    };
+  const passed = approve === candidate.approve && reason === candidate.reason;
+  return {
+    passed,
+    message: passed
+      ? "Your review matches the evidence."
+      : "Check the reason against the patch and evidence.",
+  };
+}
