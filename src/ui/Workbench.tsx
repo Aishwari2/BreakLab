@@ -101,7 +101,12 @@ export function Workbench({
       setRetry(() => () => execute(job));
     }
   }
-  function play(actions: Action[], useDraft = draft, candidate = patch) {
+  function play(
+    actions: Action[],
+    useDraft = draft,
+    candidate = patch,
+    restore = false,
+  ) {
     const current = isReview
       ? candidate.source
       : useDraft
@@ -110,12 +115,14 @@ export function Workbench({
     return execute(async () => {
       const snapshots = await operate(
         (_, signal) => replay(lab, current, actions, signal),
-        () => ({
-          traces: { ...p.traces, [role]: actions },
-          ...(role === "detective" && p.event > actions.length
-            ? { event: 0 }
-            : {}),
-        }),
+        restore
+          ? undefined
+          : () => ({
+              traces: { ...p.traces, [role]: actions },
+              ...(role === "detective" && p.event > actions.length
+                ? { event: 0 }
+                : {}),
+            }),
       );
       if (snapshots) {
         setRows(snapshots);
@@ -132,7 +139,8 @@ export function Workbench({
     return () => window.removeEventListener("hashchange", flush, true);
   }, [snapshot, update]);
   useEffect(() => {
-    if (trace.length) void play(trace);
+    // Reconstructing a saved preview must not send a second cross-tab edit.
+    if (trace.length) void play(trace, false, patch, true);
   }, []);
   function changeSource(value: string) {
     if (!fitsSource(value))
@@ -151,10 +159,19 @@ export function Workbench({
     setDraft(false);
     clear();
   }
+  function openDebriefIfReady() {
+    const current = snapshot();
+    if (current.status !== "conflict" && !next(current.progress))
+      location.hash = link(lab, "debrief");
+  }
   function finish(v: Verdict, completed = v.passed) {
     setOutcome(v);
-    if (completed && !next(snapshot().progress) && !p.earned[role])
-      location.hash = link(lab, "debrief");
+    if (completed && !p.earned[role]) openDebriefIfReady();
+  }
+  function resolveConflict(choice: "reload" | "keep") {
+    if (choice === "reload") resetView();
+    resolve(choice);
+    openDebriefIfReady();
   }
   function submit() {
     if (busy) return;
@@ -197,6 +214,10 @@ export function Workbench({
     });
   }
   function runSuite() {
+    if (busy) return;
+    // Preserve the exact submitted draft even if the interpreter throws
+    // before the normal result commit and the learner immediately leaves.
+    if (isDev && snapshot().status === "saving") update({});
     const code = isDev ? p.source : source;
     void execute(async () => {
       const cases = await operate(
@@ -249,15 +270,10 @@ export function Workbench({
       {status === "conflict" && (
         <div className={s.actions} role="alert">
           Reload their changes or keep this tab’s progress?
-          <button
-            onClick={() => {
-              resetView();
-              resolve("reload");
-            }}
-          >
+          <button onClick={() => resolveConflict("reload")}>
             Reload changes
           </button>
-          <button onClick={() => resolve("keep")}>Keep this tab</button>
+          <button onClick={() => resolveConflict("keep")}>Keep this tab</button>
         </div>
       )}
       <div className={s.bar}>
@@ -405,7 +421,7 @@ export function Workbench({
                       ))}
                     </select>
                   </label>
-                  <button type="button" disabled={busy} onClick={runSuite}>
+                  <button type="button" aria-disabled={busy} onClick={runSuite}>
                     <Play />
                     Run evidence
                   </button>
@@ -467,7 +483,7 @@ export function Workbench({
                 </>
               )}
               <div className={s.actions}>
-                <button className={s.primary} disabled={busy}>
+                <button className={s.primary} aria-disabled={busy}>
                   {isDev
                     ? "Run checks"
                     : isTest
@@ -523,7 +539,7 @@ export function Workbench({
               </button>
             )}
             {retry && <button onClick={retry}>Retry</button>}
-            {p.earned[role] && (
+            {p.earned[role] && status !== "conflict" && (
               <a className={s.next} href={link(lab, remaining ?? "debrief")}>
                 {remaining ? "Continue to " + title(remaining) : "View debrief"}
                 <ArrowRight />

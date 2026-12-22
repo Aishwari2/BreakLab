@@ -122,4 +122,28 @@ test("tester as last role invalidates earlier developer credit and keeps the lea
   ).toBeVisible();
   await expect(page.getByText(/3 of 4 roles/)).toBeVisible();
   await expect(page).toHaveURL(/tester$/);
+  await page.getByRole("link", { name: "Continue to Developer" }).click();
+  const other = await page.context().newPage();
+  await other.goto(cart + "detective");
+  await expect(button(page, "Keep this tab")).toBeVisible();
+  await button(page, "Run checks").click();
+  await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+  await expect(page).toHaveURL(/developer$/);
+  await expect(page.getByRole("link", { name: "View debrief" })).toHaveCount(0);
+  await button(page, "Keep this tab").click();
+  await expect(page).toHaveURL(/debrief$/);
+  await expect(page.getByText(/4 of 4 roles/)).toBeVisible();
+});
+
+test("keyboard focus stays on Run during and after failed checks", async ({
+  page,
+}) => {
+  await page.goto(cart + "developer");
+  const run = button(page, "Run checks");
+  await run.focus();
+  await run.press("Enter");
+  await expect(run).toBeDisabled();
+  await expect(run).toBeFocused();
+  await expect(page.getByText(/Some checks failed/)).toBeVisible();
+  await expect(run).toBeFocused();
 });
