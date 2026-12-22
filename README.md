@@ -2,7 +2,7 @@
 
 **Why did my shopping cart disappear after a refresh?** BreakLab is a browser-based debugging workshop built around reports like this one. Follow a defect from its first visible symptom to a tested fix.
 
-**Status** · Design in review. There is no runnable release yet.
+**Status** · [Read the proposed design](docs/superpowers/specs/2026-12-23-breaklab-design.md). There is no runnable release yet.
 
 ## One bug, four perspectives
 
@@ -13,7 +13,7 @@
 | Developer | Edit JavaScript, replay the interaction and run regression checks. |
 | Reviewer | Inspect a proposed patch and back your decision with evidence. |
 
-The first three labs cover cart persistence, coupon thresholds and out-of-order search responses. Each runs locally in the browser without an account.
+The first three planned labs cover cart persistence, coupon thresholds and out-of-order search responses. Each will run locally in the browser without an account.
 
 ## Get involved
 
