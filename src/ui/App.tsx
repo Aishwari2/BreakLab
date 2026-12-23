@@ -16,10 +16,11 @@ import { Workbench } from "./Workbench";
 import s from "./App.module.css";
 
 const repo = "https://github.com/d1vyom/BreakLab";
-const order = ["shop", "receipt", "search"];
-const labs = [...catalog].sort(
-  (a, b) => order.indexOf(a.view.kind) - order.indexOf(b.view.kind),
-);
+const order = ["vanishing-cart", "coupon-boundary", "stale-search"];
+const labs = [
+  ...order.flatMap((id) => catalog.filter((lab) => lab.id === id)),
+  ...catalog.filter((lab) => !order.includes(lab.id)),
+];
 const icons = {
   detective: Search,
   tester: ListChecks,

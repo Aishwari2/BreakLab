@@ -407,6 +407,7 @@ export function Workbench({
                     Test case
                     <select
                       value={fixture}
+                      disabled={busy}
                       onChange={(e) => {
                         setFixture(e.target.value);
                         setResults([]);

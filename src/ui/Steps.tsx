@@ -19,9 +19,10 @@ export function Steps({
   copy: Action[];
   example: Action[];
 }) {
-  const [index, setIndex] = useState(0),
+  const [selection, setSelection] = useState(0),
     [warning, setWarning] = useState("");
   const items = controls(lab, test.actions);
+  const index = items[selection] ? selection : 0;
   function replace(actions: Action[]) {
     try {
       validateActions(lab, actions);
@@ -33,7 +34,7 @@ export function Steps({
       return;
     }
     edit({ ...test, actions });
-    setIndex(0);
+    setSelection(0);
     setWarning("");
   }
   function move(i: number, d: number) {
@@ -98,7 +99,7 @@ export function Steps({
           <select
             aria-label="Next step"
             value={index}
-            onChange={(e) => setIndex(+e.target.value)}
+            onChange={(e) => setSelection(+e.target.value)}
           >
             {items.map((item, i) => (
               <option key={i} value={i}>

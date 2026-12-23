@@ -121,3 +121,72 @@ test("Clear keeps the pending request deliverable and the empty result testable"
   await button(page, "Check test").click();
   await expect(page.getByText(/Regression caught/)).toBeVisible();
 });
+
+test("earlier shop folder preserves the built-in library order", async ({
+  page,
+}) => {
+  await page.route("**/src/content/index.ts*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      body:
+        (await response.text()) +
+        '\ncatalog.unshift({...catalog.find(l => l.id === "vanishing-cart"), id: "basket"});',
+    });
+  });
+  await page.goto("/");
+  const cards = page.locator("article h2 a");
+  await expect(cards.first()).toBeVisible();
+  const ids = await cards.evaluateAll((links) =>
+    links.map((a) => a.getAttribute("href")?.split("/")[2]),
+  );
+  expect(ids.slice(0, 3)).toEqual(["vanishing-cart", coupon, search]);
+  expect(ids).toContain("basket");
+});
+
+for (const reset of ["Clear lab data", "Reload changes"]) {
+  test(
+    "tester resets pending delivery after " + reset,
+    async ({ page, context }) => {
+      const path = "/#/lab/stale-search/tester";
+      await page.goto(path);
+      const step = page.getByLabel("Next step");
+      await step.selectOption({ label: "Search ca" });
+      await button(page, "Add step").click();
+      await step.selectOption({ label: "Deliver ca #1" });
+      const target =
+        reset === "Reload changes" ? await context.newPage() : page;
+      if (target !== page) await target.goto(path);
+      target.once("dialog", (dialog) => dialog.accept());
+      await button(target, "Clear lab data").click();
+      if (target !== page) await button(page, reset).click();
+      await expect(button(page, "Clear steps")).toHaveCount(0);
+      await button(page, "Add step").click();
+      await expect(button(page, "Remove step 1")).toBeVisible({
+        timeout: 1500,
+      });
+    },
+  );
+}
+
+test("review evidence locks the selected test case during execution", async ({
+  page,
+}) => {
+  await page.goto("/#/lab/vanishing-cart/reviewer");
+  const run = button(page, "Run evidence");
+  const selector = page.getByLabel("Test case");
+  const state = await run.evaluate(
+    async (button, select) => {
+      (button as HTMLButtonElement).click();
+      await Promise.resolve();
+      return [
+        button.getAttribute("aria-disabled"),
+        select.matches(":disabled"),
+      ];
+    },
+    await selector.elementHandle(),
+  );
+  expect(state).toEqual(["true", true]);
+  await expect(run).toBeEnabled();
+  await expect(selector).toBeEnabled();
+});
