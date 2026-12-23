@@ -1,0 +1,25 @@
+name: Bug report
+description: Report unexpected behavior in the workshop or its grading
+body:
+  - type: markdown
+    attributes:
+      value: "For sensitive reports use [private reporting](https://github.com/d1vyom/BreakLab/security/advisories/new). Omit personal data."
+  - type: input
+    id: environment
+    attributes:
+      label: Lab link, role, browser and operating system
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include keyboard or assistive technology details if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual results
+    validations:
+      required: true

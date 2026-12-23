@@ -1,26 +1,65 @@
 # BreakLab
 
-**Why did my shopping cart disappear after a refresh?** BreakLab is a browser-based debugging workshop built around reports like this one. Follow a defect from its first visible symptom to a tested fix.
+[Open the workshop](https://breaklab-three.vercel.app/) · [Contribute a lab](CONTRIBUTING.md) · [Browse issues](https://github.com/d1vyom/BreakLab/issues)
 
-**Status** · [Read the proposed design](docs/superpowers/specs/2026-12-23-breaklab-design.md). There is no runnable release yet.
+**Why did my shopping cart disappear after a refresh?** BreakLab turns small bug reports into interactive debugging exercises. Try the broken app, capture evidence and decide whether a fix holds up. No sign-in, API key or server-side code execution.
 
-## One bug, four perspectives
+## Your first investigation
 
-| Role | Your task |
+Open [Vanishing cart](https://breaklab-three.vercel.app/#/lab/vanishing-cart/detective), add a notebook twice and press **Reload shop**. Compare the last two events. When did the quantity first go wrong? Reloading your browser instead will resume the workshop.
+
+| Role | What earns a pass |
 | --- | --- |
-| Detective | Reproduce the report and find the first incorrect state change. |
-| Tester | Build a case that fails on the original and passes on the repair. |
-| Developer | Edit JavaScript, replay the interaction and run regression checks. |
-| Reviewer | Inspect a proposed patch and back your decision with evidence. |
+| Detective | Reproduce the symptom and identify the first unexpected event and its cause. |
+| Tester | Build a regression case that fails on the original and passes on the reference. |
+| Developer | Edit JavaScript and pass the fixtures plus any accepted regression case. |
+| Reviewer | Run a proposed patch and justify your verdict with evidence. |
 
-The first three planned labs cover cart persistence, coupon thresholds and out-of-order search responses. Each will run locally in the browser without an account.
+Start in any role. Only Developer requires writing code. Complete all four to unlock a debrief. Try [Coupon boundary](https://breaklab-three.vercel.app/#/lab/coupon-boundary/tester) to probe a discount threshold or [Stale search](https://breaklab-three.vercel.app/#/lab/stale-search/reviewer) to test out-of-order responses.
 
-## Get involved
+Drafts and progress stay in the current browser profile for this site. Copy important edits before clearing site data. Changing your code or accepting a different regression case means you need to pass Developer again.
 
-Have a bug worth teaching? [Open an issue](https://github.com/d1vyom/BreakLab/issues/new) with a fictional example, steps to reproduce, expected and observed results, and one nearby case that still works. Please leave out private data and proprietary code.
+## Run locally
 
-The planned stack uses React, TypeScript, Vite, CodeMirror and QuickJS WebAssembly. Setup instructions and the challenge authoring guide will arrive with the runnable project.
+Use Git, Node.js **24.18.1** (see [.nvmrc](.nvmrc)) and npm **12.2.2**. With Node active, use `npm install -g npm@12.2.2` if your npm version differs.
 
-## License
+```sh
+git clone https://github.com/d1vyom/BreakLab.git
+cd BreakLab
+npm ci
+npm run dev
+```
 
-[MIT](LICENSE)
+Open the local URL printed by Vite. There are no environment variables or database migrations.
+
+## Check your changes
+
+```sh
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npx playwright install
+npm run test:e2e -- --workers=2
+```
+
+Vitest checks the catalog, runs the lesson code against expected snapshots and tests grading and progress. To run just the cart audit, use `npm test -- src/content/catalog.test.ts -t "audit lab vanishing-cart$"`. All manifests must parse even when selecting one test.
+
+Playwright starts a development server and a fresh production preview on ports 5317 and 5318. It runs Chromium, Firefox and WebKit. Use `npm run preview` after a build to inspect the static site yourself.
+
+### Troubleshooting
+
+- **A browser executable is missing.** Run `npx playwright install` again after dependency updates. On Linux use `npx playwright install --with-deps` for required system libraries.
+- **A test sees old content.** Stop other servers on 5317 and 5318 before running the browser suite.
+- **The JavaScript engine won't load.** Serve the app over HTTP locally or HTTPS in production. Check that the worker and WASM files load from the same origin. Opening `dist/index.html` directly will fail.
+- **Progress is session-only.** Check whether browser storage is blocked or full. Save a copy of the draft before leaving.
+
+## How it works
+
+Vite bundles a React and TypeScript interface with a CodeMirror editor. [Lab folders](labs) supply JSON controls, fixtures and JavaScript loaded as text. [Content validation](src/content) uses Zod. A [worker](src/runner) runs JavaScript in QuickJS WebAssembly. [Grading](src/grading) compares the results outside the interpreter and [session logic](src/session) tracks local evidence. Answers ship with the site, so use BreakLab for practice.
+
+## Community
+
+Suggest a test case, report a keyboard obstacle or design an original exercise. Start with the [author guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md). Ask public questions in [GitHub Issues](https://github.com/d1vyom/BreakLab/issues). Follow the [private reporting process](SECURITY.md) for security concerns.
+
+[MIT license](LICENSE)

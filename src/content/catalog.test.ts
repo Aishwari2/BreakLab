@@ -11,7 +11,7 @@ import {
   validateState,
 } from "./index";
 
-test("discovered cart restores two copies and exposes the seeded patch", async () => {
+test("discovered cart restores two copies and exposes the seeded patch", () => {
   expect(catalog.map((l) => l.id)).toContain("vanishing-cart");
   const example = cart.fixtures.find((f) => f.id === cart.example)!;
   expect(observe(cart, example.expected.at(-1)!)).toEqual({
@@ -23,11 +23,12 @@ test("discovered cart restores two copies and exposes the seeded patch", async (
     path: "cart.notebook",
     value: 1,
   });
-  await expect(audit(cart)).resolves.toBeUndefined();
 });
-test("other discovered labs meet the same evidence rules", async () => {
-  for (const lab of catalog) if (lab !== cart) await audit(lab);
-});
+for (const lab of catalog) {
+  test(`audit lab ${lab.id}`, async () => {
+    await audit(lab);
+  });
+}
 test("only defined actions and complete bounded states are valid", () => {
   expect(controls(cart, [])).toContainEqual({
     label: "Add notebook",

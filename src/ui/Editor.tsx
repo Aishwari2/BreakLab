@@ -3,6 +3,7 @@ import { javascript } from "@codemirror/lang-javascript";
 import { fitsSource } from "../session";
 const extensions = [
   javascript(),
+  EditorView.lineWrapping,
   EditorView.contentAttributes.of({ "aria-label": "JavaScript draft" }),
 ];
 export default function Editor({

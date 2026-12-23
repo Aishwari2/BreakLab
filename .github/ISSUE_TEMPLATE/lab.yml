@@ -1,0 +1,33 @@
+name: Lab proposal
+description: Teach a reproducible bug with an original fictional example
+title: "Lab proposal - "
+body:
+  - type: textarea
+    id: report
+    attributes:
+      label: What goes wrong and what should happen?
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: What steps reproduce it?
+      description: Include one nearby case that still works.
+    validations:
+      required: true
+  - type: textarea
+    id: lesson
+    attributes:
+      label: What will a learner discover?
+      description: Suggest a tempting patch and the test that would catch it.
+    validations:
+      required: true
+  - type: dropdown
+    id: view
+    attributes:
+      label: Which controls could support the lesson?
+      options:
+        - Shop
+        - Receipt
+        - Search
+        - Needs discussion
