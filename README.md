@@ -58,6 +58,12 @@ Playwright starts a development server and a fresh production preview on ports 5
 
 Vite bundles a React and TypeScript interface with a CodeMirror editor. [Lab folders](labs) supply JSON controls, fixtures and JavaScript loaded as text. [Content validation](src/content) uses Zod. A [worker](src/runner) runs JavaScript in QuickJS WebAssembly. [Grading](src/grading) compares the results outside the interpreter and [session logic](src/session) tracks local evidence. Answers ship with the site, so use BreakLab for practice.
 
+## Production deployments
+
+The [Checks workflow](.github/workflows/checks.yml) runs on pull requests and pushes to main. Only a push to main that passes validation and all three browser jobs can advance the production branch. Vercel tracks that branch. Keep it reserved for the workflow. No Vercel access token is stored in GitHub.
+
+The deploy job checks [the live commit](https://breaklab-three.vercel.app/version.txt) before it reports success. If CI fails, fix the failing check and rerun it. If production has already advanced but the version is missing, check the Vercel build logs, redeploy that commit in Vercel if needed, then rerun the failed job. To roll back, revert the change on main through the same checks.
+
 ## Community
 
 Suggest a test case, report a keyboard obstacle or design an original exercise. Start with the [author guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md). Ask public questions in [GitHub Issues](https://github.com/d1vyom/BreakLab/issues). Follow the [private reporting process](SECURITY.md) for security concerns.
