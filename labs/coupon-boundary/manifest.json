@@ -11,7 +11,7 @@
   "report": "SAVE10 promises 10% off orders of ₹500 or more. Why did checkout give me no discount?",
   "hints": [
     "Compare the same code at ₹499, ₹500 and ₹501.",
-    "The receipt shows rupees. Check the subtotal in paise just before Apply.",
+    "The receipt shows rupees, where ₹500 equals 50,000 paise. Compare the subtotal in paise against 50000 just before Apply.",
     "Look for a comparison that excludes exactly 50000 paise."
   ],
   "causes": [
@@ -48,5 +48,5 @@
     "fields": ["discount"]
   },
   "example": "boundary",
-  "debrief": "A strict greater-than check skipped the minimum order itself. Use an inclusive comparison at 50000 paise. Test ₹499, ₹500 and ₹501 with SAVE10 and check that applying twice still gives one discount."
+  "debrief": "A strict greater-than check skipped the minimum order itself. Use an inclusive comparison at 50000 paise. With SAVE10, ₹499 (49900 paise) gets ₹0 off, ₹500 (50000 paise) gets ₹50 off (5000 paise), and ₹501 (50100 paise) gets ₹50.10 off (5010 paise). Testing only above the threshold misses the bug because orders over ₹500 pass both > and >= checks. Test ₹499, ₹500 and ₹501 with SAVE10 and check that applying twice still gives one discount."
 }
