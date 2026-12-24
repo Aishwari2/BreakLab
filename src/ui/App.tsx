@@ -228,16 +228,7 @@ function Contribute() {
         and the smallest sequence that reproduces it.
       </p>
       <div className={s.actions}>
-        <a
-          className={s.primary}
-          href={
-            repo +
-            "/issues/new?title=Lab%20proposal%20-%20&body=" +
-            encodeURIComponent(
-              "Report\n\nSteps to reproduce\n\nExpected behavior\n\nWhat a learner will discover\n",
-            )
-          }
-        >
+        <a className={s.primary} href={repo + "/issues/new?template=lab.yml"}>
           Propose a lab <ArrowUpRight />
         </a>
         <a href={repo + "/issues"}>Browse issues</a>
