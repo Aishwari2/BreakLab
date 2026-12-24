@@ -1,23 +1,44 @@
-# BreakLab
+<h1 align="center">BreakLab</h1>
 
-[Open the workshop](https://breaklab-three.vercel.app/) · [Contribute a lab](CONTRIBUTING.md) · [Browse issues](https://github.com/d1vyom/BreakLab/issues)
+<p align="center"><strong>Practice debugging JavaScript in apps you can actually break, test and fix.</strong></p>
 
-**Why did my shopping cart disappear after a refresh?** BreakLab turns small bug reports into interactive debugging exercises. Try the broken app, capture evidence and decide whether a fix holds up. No sign-in, API key or server-side code execution.
+<p align="center">
+  <a href="https://github.com/d1vyom/BreakLab/actions/workflows/checks.yml"><img alt="GitHub Actions checks on main" src="https://github.com/d1vyom/BreakLab/actions/workflows/checks.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/d1vyom/BreakLab/tree/v1.0.0"><img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-00695c"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-00695c"></a>
+</p>
 
-## Your first investigation
+<p align="center">
+  <a href="https://breaklab-three.vercel.app/"><strong>Open the workshop</strong></a>
+  · <a href="#run-locally">Run locally</a>
+  · <a href="#contribute">Contribute</a>
+  · <a href="https://github.com/d1vyom/BreakLab/issues">Browse issues</a>
+</p>
 
-Open [Vanishing cart](https://breaklab-three.vercel.app/#/lab/vanishing-cart/detective), add a notebook twice and press **Reload shop**. Compare the last two events. When did the quantity first go wrong? Reloading your browser instead will resume the workshop.
+## One bug, four roles
 
-| Role | What earns a pass |
+You add two notebooks to a shopping cart. After reloading the shop, both disappear. Where did the state go wrong, and what test would prove it?
+
+BreakLab lets you investigate realistic bugs in small, interactive apps. Start in any role. Each lab is free to try in your browser and requires no account or API key. Complete all four roles to unlock the debrief.
+
+| Role | What you'll do |
 | --- | --- |
-| Detective | Reproduce the symptom and identify the first unexpected event and its cause. |
-| Tester | Build a regression case that fails on the original and passes on the reference. |
-| Developer | Edit JavaScript and pass the fixtures plus any accepted regression case. |
-| Reviewer | Run a proposed patch and justify your verdict with evidence. |
+| **Detective** | Reproduce the bug, inspect the event history and identify the first incorrect state change. |
+| **Tester** | Build a regression case that fails on the original function and passes on the reference. |
+| **Developer** | Edit real JavaScript and run the fixtures alongside your accepted regression case. |
+| **Reviewer** | Inspect a proposed patch and use test evidence to justify your verdict. |
 
-Start in any role. Only Developer requires writing code. Complete all four to unlock a debrief. Try [Coupon boundary](https://breaklab-three.vercel.app/#/lab/coupon-boundary/tester) to probe a discount threshold or [Stale search](https://breaklab-three.vercel.app/#/lab/stale-search/reviewer) to test out-of-order responses.
+[![Vanishing cart in Detective mode, with the event history showing two notebooks dropping to zero after Reload shop](docs/assets/vanishing-cart.png)](https://breaklab-three.vercel.app/#/lab/vanishing-cart/detective)
 
-Drafts and progress stay in the current browser profile for this site. Copy important edits before clearing site data. Changing your code or accepting a different regression case means you need to pass Developer again.
+## Try a lab
+
+| Lab | The report | What you'll practice |
+| --- | --- | --- |
+| [Vanishing cart](https://breaklab-three.vercel.app/#/lab/vanishing-cart/detective) | Items disappear after a simulated reload. | State persistence and reproducible steps |
+| [Coupon boundary](https://breaklab-three.vercel.app/#/lab/coupon-boundary/tester) | SAVE10 fails on a basket worth exactly ₹500. | Boundary cases and rupees-to-paise conversion |
+| [Stale search](https://breaklab-three.vercel.app/#/lab/stale-search/reviewer) | An older response replaces results from a newer search. | Event ordering and request identity |
+
+**Try the cart first.** Add a notebook twice, choose **Reload shop**, then read the last event in Evidence. Progress and drafts stay in your current browser profile so you can pick up where you left off.
 
 ## Run locally
 
@@ -56,7 +77,14 @@ Playwright starts a development server and a fresh production preview on ports 5
 
 ## How it works
 
-Vite bundles a React and TypeScript interface with a CodeMirror editor. [Lab folders](labs) supply JSON controls, fixtures and JavaScript loaded as text. [Content validation](src/content) uses Zod. A [worker](src/runner) runs JavaScript in QuickJS WebAssembly. [Grading](src/grading) compares the results outside the interpreter and [session logic](src/session) tracks local evidence. Answers ship with the site, so use BreakLab for practice.
+| Layer | What it does |
+| --- | --- |
+| [Labs](labs) and [content validation](src/content) | JSON describes the controls, fixtures and lesson text. Zod validates each lab before it enters the catalog. |
+| [Workbench](src/ui) | React, TypeScript and Vite provide the interface. CodeMirror edits the learner's JavaScript. |
+| [Runner](src/runner) | QuickJS WebAssembly runs lesson functions in a browser worker with time, memory and output limits. |
+| [Grading](src/grading) and [progress](src/session) | The app compares results outside the interpreter and saves evidence and drafts in the current browser profile. |
+
+Reference answers ship with the site. BreakLab is designed for practice.
 
 ## Production deployments
 
@@ -64,8 +92,16 @@ The [Checks workflow](.github/workflows/checks.yml) runs on pull requests and pu
 
 The deploy job checks [the live commit](https://breaklab-three.vercel.app/version.txt) before it reports success. If CI fails, fix the failing check and rerun it. If production has already advanced but the version is missing, check the Vercel build logs, redeploy that commit in Vercel if needed, then rerun the failed job. To roll back, revert the change on main through the same checks.
 
-## Community
+## Contribute
 
-Suggest a test case, report a keyboard obstacle or design an original exercise. Start with the [author guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md). Ask public questions in [GitHub Issues](https://github.com/d1vyom/BreakLab/issues). Follow the [private reporting process](SECURITY.md) for security concerns.
+Add a regression case, improve keyboard navigation or turn a bug into a new lab. Lesson authors can reuse the existing controls and keep their work in a single folder. The contribution guide walks through a working example.
 
-[MIT license](LICENSE)
+- **First contribution** — Find a scoped task and comment with how you would verify it. [Good first issues](https://github.com/d1vyom/BreakLab/labels/good%20first%20issue)
+- **New lab** — Describe the bug, a working control case and what a learner will discover. [Lab proposal form](https://github.com/d1vyom/BreakLab/issues/new?template=lab.yml)
+- **Event contributions** — Browse proposed ECWoC tasks with acceptance criteria and verification steps. [ECWoC 2027 issues](https://github.com/d1vyom/BreakLab/labels/ECWoC%202027)
+
+Please follow the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md). Use the [private reporting process](SECURITY.md) for security concerns.
+
+## License
+
+BreakLab is released under the [MIT License](LICENSE).
