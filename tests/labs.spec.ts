@@ -6,6 +6,10 @@ const coupon = "coupon-boundary",
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 
+test.beforeEach(({ baseURL }) => {
+  expect(baseURL).toBe("http://127.0.0.1:5318");
+});
+
 for (const lab of [
   {
     id: coupon,
