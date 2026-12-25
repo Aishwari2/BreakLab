@@ -198,6 +198,26 @@ export function validateActions(lab: Lab, trace: Action[]) {
 function unique(keys: string[]) {
   check(new Set(keys).size === keys.length, "Duplicate ID or field");
 }
+// Adds the position inside the lab to an error thrown by a nested check.
+function within(path: PropertyKey[], run: () => void) {
+  try {
+    run();
+  } catch (error) {
+    const issues =
+      error instanceof z.ZodError
+        ? error.issues
+        : [
+            {
+              code: "custom" as const,
+              path: [],
+              message: String((error as Error).message),
+            },
+          ];
+    throw new z.ZodError(
+      issues.map((issue) => ({ ...issue, path: [...path, ...issue.path] })),
+    );
+  }
+}
 export function validateLab(input: unknown): Lab {
   const lab = schema.parse(input);
   const { view, fixtures, candidates, target } = lab;
@@ -209,13 +229,30 @@ export function validateLab(input: unknown): Lab {
   );
   unique(view.fields.map((f) => f.path));
   unique(target.fields);
-  validateState(lab, view.initial);
-  for (const c of view.controls) actions[view.kind].parse(c.action);
-  for (const f of view.fields)
-    check(formats[view.kind][f.path] === f.format, "Unknown field");
-  check(
-    target.fields.every((path) => view.fields.some((f) => f.path === path)),
-    "Missing target field",
+  within(["view", "initial"], () => validateState(lab, view.initial));
+  view.controls.forEach((c, i) =>
+    within(["view", "controls", i, "action"], () => {
+      actions[view.kind].parse(c.action);
+    }),
+  );
+  view.fields.forEach((f, i) => {
+    within(["view", "fields", i, "path"], () =>
+      check(Object.hasOwn(formats[view.kind], f.path), "Unknown field"),
+    );
+    within(["view", "fields", i, "format"], () =>
+      check(
+        formats[view.kind][f.path] === f.format,
+        `Expected "${formats[view.kind][f.path]}" for ${f.path}`,
+      ),
+    );
+  });
+  target.fields.forEach((path, i) =>
+    within(["target", "fields", i], () =>
+      check(
+        view.fields.some((f) => f.path === path),
+        "Missing target field",
+      ),
+    ),
   );
   check(
     view.controls.some((c) => c.action.type === target.action) ||
@@ -224,18 +261,25 @@ export function validateLab(input: unknown): Lab {
   );
   const variants = ["original", ...candidates.map((c) => c.id)];
   unique([...variants, "reference"]);
-  for (const f of fixtures) {
-    validateActions(lab, f.actions);
-    check(f.actions.length === f.expected.length, "Missing snapshot");
-    for (const state of f.expected) validateState(lab, state);
-    check(
-      Object.keys(f.outcomes).length === variants.length &&
-        variants.every((key) => Object.hasOwn(f.outcomes, key)),
-      "Missing variant",
-    );
-    for (const o of Object.values(f.outcomes))
-      check(o === "pass" || o.step <= f.actions.length, "Invalid failure step");
-  }
+  fixtures.forEach((f, i) =>
+    within(["fixtures", i], () => {
+      validateActions(lab, f.actions);
+      check(f.actions.length === f.expected.length, "Missing snapshot");
+      f.expected.forEach((state, j) =>
+        within(["expected", j], () => validateState(lab, state)),
+      );
+      check(
+        Object.keys(f.outcomes).length === variants.length &&
+          variants.every((key) => Object.hasOwn(f.outcomes, key)),
+        "Missing variant",
+      );
+      for (const o of Object.values(f.outcomes))
+        check(
+          o === "pass" || o.step <= f.actions.length,
+          "Invalid failure step",
+        );
+    }),
+  );
   check(
     fixtures.some(
       (f) => f.id === lab.example && f.outcomes.original !== "pass",
@@ -246,17 +290,217 @@ export function validateLab(input: unknown): Lab {
     fixtures.some((f) => f.outcomes.original === "pass"),
     "Missing control",
   );
-  for (const c of candidates) {
-    check(
-      lab.reasons.some((r) => r.id === c.reason),
-      "Missing reason",
+  candidates.forEach((c, i) => {
+    within(["candidates", i, "reason"], () =>
+      check(
+        lab.reasons.some((r) => r.id === c.reason),
+        "Missing reason",
+      ),
     );
-    check(
-      fixtures.every((f) => f.outcomes[c.id] === "pass") === c.approve,
-      "Unsupported verdict",
+    within(["candidates", i, "approve"], () =>
+      check(
+        fixtures.every((f) => f.outcomes[c.id] === "pass") === c.approve,
+        "Unsupported verdict",
+      ),
     );
-  }
+  });
   return lab;
+}
+
+type Files = Record<string, string>;
+const MAX_REPORTED = 5;
+
+function formatPath(path: PropertyKey[]) {
+  return path
+    .map((key) => (typeof key === "number" ? `[${key}]` : "." + String(key)))
+    .join("")
+    .replace(/^\./, "");
+}
+// Names the author's file for a path inside the assembled lab.
+function locate(folder: string, path: PropertyKey[], ids: string[]) {
+  const [part, ...rest] = path;
+  if (part === "original" || part === "reference")
+    return `${folder}/${part}.js`;
+  if (part === "candidates" && rest[1] === "source")
+    return `${folder}/${ids[Number(rest[0])]}.js`;
+  const [name, field] =
+    part === "view" || part === "fixtures" || part === "candidates"
+      ? [part, rest]
+      : ["manifest", path];
+  return [`${folder}/${name}.json`, formatPath(field)]
+    .filter(Boolean)
+    .join(": ");
+}
+type Issue = z.core.$ZodIssue;
+
+// True when the value was not meant for this union option at all: it has the
+// wrong shape or another "type".
+function unrelated({ code, path }: Issue) {
+  return (
+    (code === "invalid_type" || code === "invalid_value") &&
+    (path.length === 0 || (path.length === 1 && path[0] === "type"))
+  );
+}
+// A union only says "Invalid input". This finds the problems inside it.
+function expand(issue: Issue): Issue[] {
+  if (issue.code !== "invalid_union") return [issue];
+  const options = issue.errors.map((issues) => issues.flatMap(expand));
+  const meant = options.filter((issues) => !issues.some(unrelated));
+  // When no option fits, only the reasons why they do not fit are useful.
+  const found = meant.length
+    ? meant.flat()
+    : options.flat().filter(unrelated);
+  const merged = new Map<string, Issue>();
+  for (const inner of found) {
+    const key = JSON.stringify(inner.path);
+    const seen = merged.get(key);
+    if (seen?.code === "invalid_value" && inner.code === "invalid_value") {
+      const values = [...new Set([...seen.values, ...inner.values])];
+      const names = values.map((value) => JSON.stringify(value)).join("|");
+      merged.set(key, {
+        ...seen,
+        values,
+        message: `Invalid option: expected one of ${names}`,
+      });
+    } else if (!seen) merged.set(key, inner);
+    else if (!seen.message.includes(inner.message))
+      merged.set(key, {
+        ...seen,
+        message: [
+          seen.message,
+          inner.message.replace(/^Invalid input: /, ""),
+        ].join(", or "),
+      });
+  }
+  return [...merged.values()].map((inner) => ({
+    ...inner,
+    path: [...issue.path, ...inner.path],
+  }));
+}
+function describe(error: unknown, folder: string, ids: string[] = []) {
+  if (!(error instanceof z.ZodError))
+    return `${folder}: ${(error as Error).message}`;
+  const issues = error.issues.flatMap(expand);
+  const lines = issues
+    .slice(0, MAX_REPORTED)
+    .map(({ path, message }) => `${locate(folder, path, ids)}: ${message}`);
+  const hidden = issues.length - lines.length;
+  return [...lines, ...(hidden ? [`${hidden} more in ${folder}`] : [])].join(
+    "\n",
+  );
+}
+
+const badToken = /^Unexpected token .+?(?=, )/;
+const quotesSource = /"(?:\.{3})? is not valid JSON$/;
+
+// Some engine messages quote the source instead of giving a position.
+function jsonProblem(message: string, source: string) {
+  if (!quotesSource.test(message)) return message;
+  const problem = message.match(badToken)?.[0];
+  if (!problem) return "Unexpected value";
+  // The quote does not say where the error is. A start of the file fails in the
+  // same way only when it includes the bad token, so search for the shortest.
+  // "undefined" alone gives a message without a token, but it quotes too.
+  const fails = (end: number) => {
+    try {
+      JSON.parse(source.slice(0, end));
+      return false;
+    } catch (error) {
+      return quotesSource.test((error as Error).message);
+    }
+  };
+  let low = 1;
+  let high = source.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (fails(middle)) high = middle;
+    else low = middle + 1;
+  }
+  return `${problem} near line ${source.slice(0, low).split("\n").length}`;
+}
+
+/** Decodes lesson files keyed by path. Throws on the first broken lesson. */
+export function decodeCatalog(files: Files): Lab[] {
+  const text = (path: string, detail = "") => {
+    check(
+      Object.hasOwn(files, path),
+      `${shown(path)}: file is missing${detail}`,
+    );
+    return files[path];
+  };
+  const json = (path: string) => {
+    const source = text(path);
+    let problem: string;
+    try {
+      return JSON.parse(source);
+    } catch (error) {
+      problem = jsonProblem((error as Error).message, source);
+    }
+    // Thrown without a cause, because the original error can quote the source.
+    throw new Error(`${shown(path)}: invalid JSON. ${problem}`);
+  };
+  const owners = new Map<string, string>();
+  const lessons = [
+    ...new Set(
+      Object.keys(files).map((path) => path.replace(/[^/]*$/, "manifest.json")),
+    ),
+  ]
+    .sort()
+    .map((path) => {
+      const manifest = json(path);
+      const id: unknown = manifest?.id;
+      if (typeof id === "string") {
+        const owner = owners.get(id);
+        check(
+          !owner,
+          `Duplicate lab ID "${id}" in ${owner} and ${shown(path)}`,
+        );
+        owners.set(id, shown(path));
+      }
+      return { folder: path.slice(0, path.lastIndexOf("/")), manifest };
+    });
+  return lessons.map(({ folder, manifest }) => {
+    const label = shown(folder);
+    const name = folder.split("/").at(-1);
+    check(
+      manifest?.id === name,
+      `${label}/manifest.json: id must be "${name}" to match the folder`,
+    );
+    const view = json(folder + "/view.json");
+    const fixtures = json(folder + "/fixtures.json");
+    const original = text(folder + "/original.js");
+    const reference = text(folder + "/reference.js");
+    const parsed = z
+      .object({ candidates: z.array(candidate) })
+      .safeParse({ candidates: json(folder + "/candidates.json") });
+    if (!parsed.success) throw new Error(describe(parsed.error, label));
+    const candidates = parsed.data.candidates.map((c) => ({
+      ...c,
+      source: text(`${folder}/${c.id}.js`, ` for candidate "${c.id}"`),
+    }));
+    try {
+      return validateLab({
+        ...manifest,
+        view,
+        fixtures,
+        original,
+        reference,
+        candidates,
+      });
+    } catch (error) {
+      throw new Error(
+        describe(
+          error,
+          label,
+          candidates.map((c) => c.id),
+        ),
+        { cause: error },
+      );
+    }
+  });
+}
+function shown(path: string) {
+  return path.replace(/^(\.\.\/)+/, "");
 }
 
 const files = import.meta.glob<string>("../../labs/*/*.{json,js}", {
@@ -264,26 +508,5 @@ const files = import.meta.glob<string>("../../labs/*/*.{json,js}", {
   query: "?raw",
   import: "default",
 });
-export const catalog = Object.keys(files)
-  .filter((k) => k.endsWith("/manifest.json"))
-  .sort()
-  .map((path) => {
-    const folder = path.slice(0, path.lastIndexOf("/"));
-    const read = (name: string) =>
-      JSON.parse(files[folder + "/" + name + ".json"]);
-    const manifest = read("manifest");
-    check(manifest.id === folder.split("/").at(-1), "Folder ID mismatch");
-    return validateLab({
-      ...manifest,
-      view: read("view"),
-      fixtures: read("fixtures"),
-      original: files[folder + "/original.js"],
-      reference: files[folder + "/reference.js"],
-      candidates: z
-        .array(candidate)
-        .parse(read("candidates"))
-        .map((c) => ({ ...c, source: files[folder + "/" + c.id + ".js"] })),
-    });
-  });
-unique(catalog.map((l) => l.id));
+export const catalog = decodeCatalog(files);
 export const cart = catalog.find((l) => l.id === "vanishing-cart")!;
