@@ -1,0 +1,9 @@
+[
+  {
+    "id": "hardcode",
+    "title": "Restore both products as one each",
+    "approve": false,
+    "reason": "hardcode",
+    "pitfall": "Both products survive reload with quantity 1, so single-item and 1+1 checks pass—but repeated quantities get flattened to 1."
+  }
+]

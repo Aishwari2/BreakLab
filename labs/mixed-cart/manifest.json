@@ -1,0 +1,52 @@
+{
+  "id": "mixed-cart",
+  "revision": 1,
+  "title": "Mixed cart",
+  "concept": "State persistence",
+  "report": "Single items survive refresh, so why does my mixed cart drop one?",
+  "difficulty": "Intermediate",
+  "author": {
+    "name": "Aishwari2",
+    "url": "https://github.com/Aishwari2"
+  },
+  "hints": [
+    "Test adding a notebook and reloading, then a pencil and reloading. Both look fine alone.",
+    "Now add both items and watch cart vs. saved right after Reload shop.",
+    "The reload branch restores only one saved SKU when both are non-zero—it needs to copy both quantities."
+  ],
+  "causes": [
+    {
+      "id": "single",
+      "label": "Add overwrites the other item before saving."
+    },
+    {
+      "id": "partial",
+      "label": "Reload drops one SKU when both items are saved."
+    },
+    {
+      "id": "cap",
+      "label": "The cart clears items with quantity above one."
+    }
+  ],
+  "cause": "partial",
+  "reasons": [
+    {
+      "id": "both",
+      "label": "It restores both saved SKUs with their exact quantities."
+    },
+    {
+      "id": "hardcode",
+      "label": "It restores both SKUs by forcing each quantity to one."
+    },
+    {
+      "id": "clear",
+      "label": "Clear leaves one saved item behind."
+    }
+  ],
+  "target": {
+    "action": "reload",
+    "fields": ["cart.notebook", "cart.pencil"]
+  },
+  "example": "mixed-repeat",
+  "debrief": "Single-item reloads passed because reload only returned the surviving SKU when one item was present. When both notebook and pencil were saved, reload dropped one product. Copying both saved quantities restores mixed carts accurately—including repeated quantities."
+}
